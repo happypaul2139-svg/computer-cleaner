@@ -183,14 +183,40 @@ def metadata(root,excluded,skip,offline,issue,progress,seen,visit,reader):
     return dict(path=str(root),count=count,denied=denied,allocated=allocated)
 
 
-def coverage(home, deferred, ignored, skip, offline, progress, visit, roots=None):
+def entry_estimate(home):
+    """Filesystem counters include directories and inaccessible entries."""
+    if sys.platform != "darwin":
+        return 0
+    total=0
+    devices=set()
+    for path in [home]+internal_roots(home,lambda *_:None):
+        try:
+            info=os.statvfs(path)
+            # APFS can report the same st_dev for distinct mounted volumes.
+            dev=getattr(info,"f_fsid",None) or path.stat().st_dev
+            if dev in devices:
+                continue
+            total+=max(0,info.f_files-info.f_ffree)
+            devices.add(dev)
+        except OSError:
+            continue
+    return total
+
+
+def coverage(home, deferred, ignored, skip, offline, progress, visit, roots=None, details=None):
     from collections import Counter
     reasons=Counter()
+    seen=set()
     def note(path, reason):
         reasons[reason]+=1
+        if details and "超时" in reason:
+            details(timeouts=reasons[reason])
     if roots is None:
         roots=internal_roots(home,note)
-    seen=set()
+    def update(n):
+        if details:
+            details(extraDirs=len(seen))
+        progress(n)
     h=home.stat()
     seen.add((h.st_dev,h.st_ino))
     excluded=set(roots)|{home}|{Path(p) for p in ignored}
@@ -203,12 +229,12 @@ def coverage(home, deferred, ignored, skip, offline, progress, visit, roots=None
         for folder in dict.fromkeys(deferred+roots):
             if str(folder) in ignored:
                 continue
-            part=metadata(folder,excluded,skip,offline,note,lambda n:progress(count+n),seen,
+            part=metadata(folder,excluded,skip,offline,note,lambda n:update(count+n),seen,
                           visit if folder in deferred else None,reader)
             count+=part["count"]
             if folder in roots:
                 volumes.append(part)
-            progress(count)
+            update(count)
     finally:
         reader.close()
     return count,volumes,dict(reasons)

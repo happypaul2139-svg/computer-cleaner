@@ -347,7 +347,7 @@ function scanSummary(d){
  const mode=d.full?(roots.length?'全面扫描':'仅扫描主目录'):d.quick?'快速扫描':'指定目录扫描';
  const scope=$('scope');scope.replaceChildren();
  $('coverage').hidden=false;
- $('status').textContent=mode+' · 已检查 '+d.count.toLocaleString()+' 个文件 · '+new Date(d.stamp*1000).toLocaleString();
+ $('status').textContent=mode+' · 已检查 '+d.count.toLocaleString()+' 个文件 · '+(d.elapsed!=null?'用时 '+duration(d.elapsed)+' · ':'')+new Date(d.stamp*1000).toLocaleString();
  if(d.full&&roots.length){
   el(scope,'p','识别到 '+roots.length+' 个已挂载的内置卷。多个卷可以位于同一块硬盘。');
   el(scope,'p','扫描位置：'+roots.map(v=>v.path).join('、'));
@@ -359,6 +359,33 @@ function scanSummary(d){
   for(const [reason,count] of Object.entries(reasons))el(scope,'small',(labels[reason]||reason)+' · '+count.toLocaleString());
  }
 }
+function scanMeter(d){
+ const checking=d.phase==='核对重复文件', finishing=d.phase==='汇总结果';
+ const folders=d.previous?0:(d.homeDirs||0)+(d.extraDirs||0);
+ const done=checking?d.checked:d.count+folders;
+ const total=checking?d.checkTotal:d.estimate;
+ const elapsed=checking?d.phaseElapsed:d.elapsed;
+ const valid=total>0&&done<=total&&!finishing;
+ const pct=finishing?null:valid?Math.min(checking?100:99,Math.floor(done*100/total)):null;
+ const count=n=>n.toLocaleString('zh-CN');
+ let title=d.phase||'正在扫描';
+ if(pct!==null&&!finishing)title+=' · '+(checking?'':'约 ')+pct+'%';
+ if(checking) title+=' · '+count(done)+' / '+count(total)+' 个文件';
+ else title+=' · 已检查 '+count(d.count)+' 个文件';
+ const notes=['已用 '+duration(d.elapsed||0)];
+ if(!checking&&!finishing&&total){
+  notes.push(d.previous?'上次扫描 '+count(total)+' 个文件':'磁盘约有 '+count(total)+' 个文件和目录（含可能跳过的项目）');
+ }
+ if(finishing)notes.push('正在生成清单');
+ else if(d.idle>=8)notes.push('仍在等待读取，暂时无法估时');
+ else if(valid&&elapsed>=5&&done>0&&done<total){
+  const left=Math.ceil(elapsed*(total-done)/done);
+  notes.push((checking?'核对':'扫描')+'预计还需约 '+(left>=60?Math.ceil(left/60)+' 分钟':left+' 秒'));
+ }else if(!total||done>total)notes.push('当前无法估算剩余时间');
+ else notes.push('正在估算剩余时间');
+ if(d.timeouts)notes.push('已跳过 '+count(d.timeouts)+' 个超时目录');
+ return {pct,title,info:notes.join(' · ')};
+}
 async function load(){
  $('coverage').hidden=true;$('report').hidden=true;$('refresh').disabled=$('move').disabled=true;
  selected.clear();only=false;$('sum').textContent='未选择文件';
@@ -366,10 +393,16 @@ async function load(){
  let d;
  try{d=await api('state')}catch(e){
   $('status').textContent='读取清单失败 · '+e.message;
-  $('scanning').hidden=true;$('refresh').disabled=false;return
+  $('scanTiming').hidden=$('scanning').hidden=true;$('refresh').disabled=false;return
  }
- if(d.busy){$('status').textContent=(d.phase||'正在更新清单')+' · 已检查 '+d.count.toLocaleString()+' 个文件';return setTimeout(load,900)}
- $('scanning').hidden=true;
+ if(d.busy){
+  const meter=scanMeter(d),bar=$('scanning');
+  $('status').textContent=meter.title;
+  $('scanTiming').hidden=false;$('scanTiming').textContent=meter.info;
+  if(meter.pct===null)bar.removeAttribute('value');else bar.value=meter.pct;
+  return setTimeout(load,900)
+ }
+ $('scanTiming').hidden=$('scanning').hidden=true;
  if(!d.spaceVersion){$('status').textContent='请重新启动清理助手并使用新的链接。';return}
  data=d;
  data.rows=d.rows.filter(r=>r.key||r.candidate);

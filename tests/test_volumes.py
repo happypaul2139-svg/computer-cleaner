@@ -100,3 +100,11 @@ class FullDiskTests(unittest.TestCase):
             self.assertEqual(n,0)
             self.assertEqual(parts[0]["denied"],1)
             self.assertEqual(issues["无法访问卷"],1)
+
+class EstimateTests(unittest.TestCase):
+    def test_count_distinct_filesystems_only(self):
+        from types import SimpleNamespace
+        def stats(path):
+            return SimpleNamespace(f_fsid=1 if path=='/' else 2,f_files=120,f_ffree=20)
+        with patch.object(sys,'platform','darwin'), patch.object(volumes,'internal_roots',return_value=['/','/data']), patch.object(volumes.os,'statvfs',side_effect=stats,create=True):
+            self.assertEqual(volumes.entry_estimate('/home'),200)

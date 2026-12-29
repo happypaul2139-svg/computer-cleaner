@@ -164,7 +164,7 @@ def snapshots():
     return result
 
 
-def inventory(root, ignored, progress, system=False, quick=False, full=False, phase=None):
+def inventory(root, ignored, progress, system=False, quick=False, full=False, phase=None, details=None):
     deferred=[]
     volumes=[]
     reasons=defaultdict(int)
@@ -175,7 +175,7 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
     rows, errors, sizes, seen = [], [], [], set()
     groups = defaultdict(list)
     started = time.time()
-    total = skipped = 0
+    total = skipped = directories = 0
     dev = root.stat().st_dev
     def issue(p, reason):
         nonlocal skipped
@@ -190,7 +190,10 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
         return rows[-1]
 
     def walk(folder, depth, protected=False, in_backup=False, in_project=False):
-        nonlocal total
+        nonlocal total, directories
+        directories+=1
+        if details and directories%500==0:
+            details(homeDirs=directories)
         logical = blocks = 0
         review = not protected
         if review and not in_project and folder not in (HOME,HOME/"Downloads"):
@@ -305,6 +308,9 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
                     issue(folder,type(ex).__name__)
         except OSError as ex:
             issue(HOME,type(ex).__name__)
+    progress(total)
+    if details:
+        details(homeDirs=directories)
     if full:
         step("扫描内置磁盘、隐藏目录和应用数据")
         def visit(entry,st):
@@ -321,7 +327,7 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
             except (OSError,ValueError):
                 issue(path,"诊断文件已变化")
         extra,volumes,omissions=coverage(HOME,deferred,ignored,SKIP,offline,
-                                         lambda n: progress(total+n),visit)
+                                         lambda n: progress(total+n),visit,details=details)
         total+=extra
         for reason,n in omissions.items():
             reasons[reason]+=n
@@ -340,6 +346,10 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
                 pass
             except OSError:
                 issue(folder,"无法读取系统目录")
+    progress(total)
+    checked=0
+    if details:
+        details(checkTotal=sum(len(g) for g in groups.values() if len(g)>1),checked=0)
     step("核对重复文件")
     for group in groups.values():
         if len(group)<2:
@@ -357,6 +367,10 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
                     keeper.update(key=None, risk="只读", why="重复组保留基准")
             except (OSError, ValueError, RuntimeError):
                 row.update(key=None, risk="只读", why="校验失败")
+            finally:
+                checked+=1
+                if details:
+                    details(checked=checked)
     for r in rows:
         r.pop("verify",None)
     selectable_paths={r["path"] for r in rows if r.get("batch")}

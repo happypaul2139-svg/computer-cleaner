@@ -18,3 +18,15 @@ assert.match(hint([a,b]),/只删一套几乎腾不出空间/);
 assert.doesNotMatch(hint([a]),/只删一套/);
 assert.doesNotMatch(hint([a,{private:0,shared:[['456',2,48*2**30]]}]),/共用同一批/);
 assert.equal(context.nameOf({kind:'崩溃日志'}),context.nameOf({kind:'崩溃转储'}));
+
+vm.runInNewContext(src.slice(src.indexOf('function duration('),src.indexOf('function paintProgress('))+
+ src.slice(src.indexOf('function scanMeter('),src.indexOf('async function load(')),context);
+const meter=context.scanMeter;
+const sample={estimate:1000,count:400,homeDirs:100,elapsed:20,idle:0};
+assert.equal(meter(sample).pct,50);
+assert.match(meter(sample).info,/20 秒$/);
+assert.equal(meter({...sample,previous:1000}).pct,40);
+assert.equal(meter({...sample,estimate:0}).pct,null);
+assert.equal(meter({...sample,count:1500}).pct,null);
+assert.match(meter({...sample,idle:10}).info,/暂时无法估时/);
+assert.equal(meter({...sample,phase:'核对重复文件',checked:1,checkTotal:4,phaseElapsed:5}).pct,25);

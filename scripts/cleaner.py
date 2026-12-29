@@ -10,6 +10,7 @@ import threading
 import time
 import webbrowser
 from scan import HOME, MAC, WIN, eligible, project, identity, inventory, digest
+from volumes import entry_estimate
 from recycle import recycle
 from finder import select_in_finder
 from inspect_item import inspect_item, target
@@ -112,13 +113,24 @@ def check(row):
 
 def scan():
     global state
-    state = dict(busy=True, count=0)
+    full=args.root is None and not args.quick
+    previous=state.get("count",0) if state.get("spaceVersion") else 0
+    started=time.monotonic()
+    state = dict(busy=True, count=0, started=started, changed=started,
+                 phase="正在估算扫描总量", previous=previous)
+    def details(**fields):
+        if any(state.get(k)!=v for k,v in fields.items()):
+            state.update(changed=time.monotonic(),**fields)
+    def phase(text):
+        details(phase=text,phaseStart=time.monotonic())
     pending.clear()
     def run():
         global state
         try:
-            data = inventory(root, ignored, lambda n: state.update(count=n), True, args.quick,
-                             full=args.root is None and not args.quick, phase=lambda text:state.update(phase=text))
+            details(estimate=previous or (entry_estimate(root) if full else 0))
+            data = inventory(root, ignored, lambda n: details(count=n), True, args.quick,
+                             full=full, phase=phase, details=details)
+            data["elapsed"]=int(time.monotonic()-started)
             data["rows"] = [r for r in data["rows"] if r["key"]]
             for i, row in enumerate(data["rows"]):
                 row["id"] = i
@@ -138,7 +150,12 @@ def action(d,snapshot=None):
     current = snapshot if snapshot is not None else state
     cmd = d["cmd"]
     if cmd == "state":
-        return state
+        if current.get("busy"):
+            now=time.monotonic()
+            return dict(current,elapsed=int(now-current["started"]),
+                        idle=int(now-current["changed"]),
+                        phaseElapsed=int(now-current.get("phaseStart",now)))
+        return current
     if current.get("busy"):
         raise ValueError("扫描中")
     if cmd == "scan":
