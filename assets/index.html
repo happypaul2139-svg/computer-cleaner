@@ -1,18 +1,32 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>磁盘清理助手</title><link rel="stylesheet" href="/style.css">
-<main><header><strong>◈　磁盘清理助手</strong><button id="refresh">重新扫描 ↻</button></header>
-<p id="status">正在连接本机…</p>
+<title>磁盘清理助手</title>
+<link rel="stylesheet" href="/style.css">
+<main>
+<header><h1>磁盘清理助手</h1><button id="refresh">重新扫描 ↻</button></header>
+<p id="status" role="status">正在连接本机…</p>
 <section id="report" hidden>
-<div id="stats"></div><div id="bar"><div></div></div>
-<h2>文件与备份清单</h2>
-<div id="tools"><input type="search" id="q" placeholder="搜索文件名或完整路径">
-
-<select id="sort"><option>从大到小</option><option>从小到大</option><option>最新修改</option><option>最早修改</option></select></div>
-<p id="hint"></p><div id="list"></div><div id="extra"></div></section>
+<div id="stats">
+<div><small>磁盘容量</small><strong id="capacity"></strong></div>
+<div><small>剩余空间</small><strong id="free"></strong></div>
+<div><small>已选文件大小</small><strong id="selectedSize"></strong></div>
+<div><small>清空后预计能腾出</small><strong id="reclaim" aria-live="polite"></strong></div>
+</div>
+<div id="tools">
+<input type="search" id="q" aria-label="搜索项目或文件" placeholder="搜索项目、文件名或路径">
+<select id="sort" aria-label="排序"><option>能腾出的空间从大到小</option><option>能腾出的空间从小到大</option><option>最近修改优先</option><option>最早修改优先</option></select>
+<button id="only">只看已选</button>
+<button id="ignored" hidden>管理忽略名单</button>
+</div>
+<p id="hint"></p><div id="list"></div>
+</section>
 </main>
-<footer><div><strong id="sum">未选择文件</strong><small id="net">移入回收站通常不会立即释放空间</small></div>
+<footer><div><strong id="sum">未选择文件</strong><small id="net">移入回收站后，文件仍占用磁盘空间。</small></div>
 <button id="clear">取消全选</button><button id="move" disabled>核对清单</button></footer>
-<dialog><h2>核对清理清单</h2><p>请确认无需保留原件。不会另建副本，也不会清空回收站。</p>
-<strong class="warning" id="reviewTotal"></strong><pre id="files"></pre><input id="phrase" placeholder="输入「确认移入」"><button id="cancel">返回</button><button id="confirm" disabled>确认移入</button></dialog>
+<dialog id="review"><h2>核对清理清单</h2><p>确认后移入回收站，不会自动清空。请先核对是否有需要保留的原件。</p>
+<strong class="warning" id="reviewTotal"></strong><pre id="files"></pre>
+<input id="phrase" placeholder="输入「确认移入」"><button id="cancel">返回</button><button id="confirm" disabled>确认移入</button></dialog>
+<dialog id="ignores"><h2>已忽略的位置</h2><div id="ignoredList"></div><form method="dialog"><button>关闭</button></form></dialog>
 <script src="/app.js"></script></html>

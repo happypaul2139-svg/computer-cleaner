@@ -68,6 +68,10 @@ def scan():
         global state
         try:
             data = inventory(root, ignored, lambda n: state.update(count=n), True, args.quick)
+            data["rows"] = [r for r in data["rows"] if r["key"]]
+            for i, row in enumerate(data["rows"]):
+                row["id"] = i
+                row["candidate"] = True
             if readonly or not (MAC or WIN):
                 for row in data["rows"]:
                     row.update(key=None, risk="只读")
