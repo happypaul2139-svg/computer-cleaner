@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import threading
 import webbrowser
-from scan import HOME, MAC, WIN, eligible, identity, inventory, digest
+from scan import HOME, MAC, WIN, eligible, project, identity, inventory, digest
 from recycle import recycle
 
 ASSETS = Path(__file__).resolve().parents[1]/"assets"
@@ -20,7 +20,7 @@ pending = {}
 
 def check(row):
     p = Path(row["path"])
-    if not row["key"] or not eligible(p) or identity(p) != row["key"]:
+    if not row["key"] or not eligible(p) or project(p) or identity(p) != row["key"]:
         raise ValueError("文件已变化或被保护，请重新扫描")
     if "keeper" in row:
         for path in [Path(row["keeper"]), p]:

@@ -15,3 +15,12 @@ footer{position:fixed;bottom:0;width:100%;padding:18px max(24px,calc((100vw - 10
 #move,#confirm{background:#00796c;color:white}dialog{max-width:min(720px,95vw);border:none;border-radius:18px;padding:26px}
 dialog::backdrop{background:#10283280}pre{max-height:44vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:650px){main{padding:18px 12px 210px}footer div,.name{flex-basis:90%}button,select{padding:7px}}
+#tools{margin:16px 0}summary label{display:flex;align-items:center;gap:5px;cursor:pointer;color:#067164}
+#stats div:last-child strong{color:#70e5cc}#extra{margin-top:26px;color:#516774}
+#extra summary{background:#e8eff1;border-radius:10px}#list summary{background:#e1f3ee;border-radius:10px}
+.row:has(input:checked){background:#f0faf7}#list .row{margin:0}#list details{overflow:hidden;margin-bottom:16px}
+
+.notice{padding:9px 16px;color:#715526;background:#fffaf1}
+#list .row{padding:10px 16px;content-visibility:auto;contain-intrinsic-size:auto 76px}
+#list summary{position:sticky;top:0;z-index:1}#list details{overflow:visible}
+footer{z-index:3}.row strong{min-width:85px;text-align:right}

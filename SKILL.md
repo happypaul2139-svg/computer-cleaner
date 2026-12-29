@@ -1,6 +1,6 @@
 ---
 name: computer-cleaner
-description: 在 macOS 和 Windows 上分析磁盘占用、检查微信与设备备份、找出重复下载包，启动本地交互清理页面。适用于磁盘整理与可恢复的文件清理，不用于卸载应用或清除登录数据。
+description: 在 macOS 和 Windows 上分析磁盘占用、检查微信与设备备份、找出重复下载文件、诊断日志和崩溃转储，启动本地单页清理清单。适用于磁盘整理与可恢复的文件清理，不用于卸载应用或清除登录数据。
 ---
 
 从本技能目录执行。先阅读 references/rules.md。使用 Python 3.9+，macOS 运行 `python3 scripts/cleaner.py`，Windows 运行 `py -3 scripts/cleaner.py`。仅分析时追加 `--read-only`。默认扫描当前用户目录，可用 `--root "目录"` 指定同卷目录。不要擅自扩大到其他用户。

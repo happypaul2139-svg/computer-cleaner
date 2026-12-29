@@ -34,6 +34,36 @@ class TestCleaner(unittest.TestCase):
         self.assertEqual(self.rows["old_backup"]["size"],4)
         self.assertTrue(scan.offline(Mock(st_mode=0,st_flags=0,st_file_attributes=0x1000)))
 
+    def test_single_list_candidates(self):
+        media = self.downloads/"assets"
+        media.mkdir()
+        original = media/"clip.mp4"
+        original.write_bytes(b"m"*scan.M)
+        copy = self.downloads/"clip.mp4"
+        copy.write_bytes(original.read_bytes())
+        (self.downloads/"different.mp4").write_bytes(b"n"*scan.M)
+        (self.home/"java_error_in_idea.hprof").write_bytes(b"test")
+        (self.home/"unrelated.hprof").write_bytes(b"test")
+        (media/"protected.dmg").touch()
+        with (self.downloads/"example_application.log.1").open("wb") as f:
+            f.truncate(21*scan.M)
+        data=scan.inventory(self.home,set(),lambda n:None)
+        items={Path(r["path"]).name:r for r in data["rows"] if r["key"]}
+        self.assertEqual(set(items),{"clip.mp4","app.dmg","two.zip","java_error_in_idea.hprof","example_application.log.1"})
+        self.assertEqual(items["clip.mp4"]["keeper"],str(original))
+        self.assertEqual(cleaner.check(items["clip.mp4"]),copy)
+        original.unlink()
+        with self.assertRaises(OSError):
+            cleaner.check(items["clip.mp4"])
+
+    def test_ignored_and_protected(self):
+        for sub in ("node_modules","Cache","Backup",".git","OneDrive"):
+            folder=self.downloads/sub
+            folder.mkdir()
+            (folder/"hidden.pkg").touch()
+        data=scan.inventory(self.home,{str(self.downloads/"app.dmg")},lambda n:None)
+        self.assertEqual([Path(r["path"]).name for r in data["rows"] if r["key"]],["two.zip"])
+
     def test_modified_keeper(self):
         (self.downloads/"one.zip").write_text("edit")
         with self.assertRaises(ValueError):

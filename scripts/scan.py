@@ -1,5 +1,5 @@
 """Local metadata inventory. Only known download artifacts can become actionable."""
-import ctypes
+import re
 import hashlib
 import os
 from pathlib import Path
@@ -37,11 +37,56 @@ def identity(p):
     return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
 
+MEDIA = {".mp4",".mov",".mkv",".avi",".webm",".mp3",".wav",".jpg",".jpeg",".png",".webp",".pdf",".pptx",".docx",".xlsx"}
+PROJECT = {"src","assets","resources","source","素材","原始素材","原片","footage","projects","venv","dist","build"}
+LOG = re.compile(r"(?:[._-](?:application|error|server)\.log|_stderr|\.log\.[0-9]{6})",re.I)
+
+
+def category(p, s):
+    """Potential candidates only. Media and archives still need a keeper."""
+    if p.name.startswith(".") or backup(p) or s.st_nlink != 1 or not p.is_relative_to(HOME):
+        return None
+    parts = p.relative_to(HOME).parts
+    ext = p.suffix.lower()
+    if len(parts)==1 or (len(parts)==2 and parts[0]=="Downloads"):
+        if ext==".hprof" and p.name.lower().startswith(("java_error_in_", "java_pid")):
+            return "崩溃转储"
+        if ext==".log" and p.name.lower().startswith(("java_error_in_", "jbr_err_pid", "hs_err_pid")):
+            return "崩溃日志"
+    if len(parts)<2 or parts[0]!="Downloads":
+        return None
+    if any(n.startswith(".") or n.lower() in PROTECTED|SKIP or backup(Path(n)) for n in parts[1:-1]):
+        return None
+    if len(parts)==2 and s.st_size>=20*M and (ext==".log" or LOG.search(p.name) and re.search(r"\.(?:log|[0-9_.-]+)$",p.name)):
+        return "下载的诊断日志"
+    if ext in INSTALL:
+        return "安装包"
+    if ext in ARCHIVE:
+        return "压缩包"
+    if s.st_size>=M and ext in MEDIA:
+        return "重复待验"
+    return None
+
+
+def project(p):
+    for folder in p.parents:
+        if folder in (HOME, HOME/"Downloads"):
+            break
+        if folder.name.lower() in PROJECT or any((folder/f).exists() for f in (".git","package.json","pyproject.toml","go.mod")):
+            return True
+    return False
+
+
 def eligible(p):
-    return (p.parent == HOME / "Downloads" and p.suffix.lower() in INSTALL | ARCHIVE
-            and not p.name.startswith(".") and not backup(p)
-            and not offline(p.parent.lstat()) and p.resolve(strict=True) == p
-            and p.stat().st_dev == HOME.stat().st_dev)
+    if not p.is_relative_to(HOME) or ".." in p.parts:
+        return False
+    folder = HOME
+    for part in p.relative_to(HOME).parts[:-1]:
+        folder = folder/part
+        if offline(folder.lstat()):
+            return False
+    return (p.resolve(strict=True)==p and p.stat().st_dev==HOME.stat().st_dev
+            and bool(category(p,p.lstat())))
 
 
 def backup(p):
@@ -102,6 +147,7 @@ def inventory(root, ignored, progress, system=False):
     def walk(folder, depth, protected=False, in_backup=False):
         nonlocal total
         logical = blocks = 0
+        review = not protected and (folder==HOME or folder.is_relative_to(HOME/"Downloads"))
         try:
             with os.scandir(folder) as entries:
                 for e in entries:
@@ -162,15 +208,21 @@ def inventory(root, ignored, progress, system=False):
                             kind = "一年未修改"
                         elif not protected and a >= 20*M and any(t in n for t in ("render","preview","草稿","副本","旧版","_v1")):
                             kind = "历史版本与渲染线索"
-                        if not kind:
+                        candidate = None
+                        if review:
+                            candidate = category(p,s)
+                        if candidate and candidate!="重复待验":
+                            kind = candidate
+                        if not candidate and not kind:
                             continue
-                        key = None
-                        if not protected and kind in ("安装包","压缩包") and s.st_nlink == 1 and eligible(p):
-                            key = identity(p)
-                        reason = ("请核实已安装或已解压，并确认无需原件" if key else
-                                  "受保护或用途待核实，仅供查看")
+                        key = identity(p) if candidate and eligible(p) and not project(p) else None
+                        reason = "受保护或用途待核实，仅供查看"
+                        if key:
+                            reason = ("排障或审计仍需使用时请保留，确认已归档后再选" if candidate in
+                                      ("下载的诊断日志","崩溃日志","崩溃转储") else "请核实已安装或已解压，并确认无需原件")
                         row = add(p, kind, a, None if WIN else b, reason, s.st_mtime, key)
-                        if key and a:
+                        if candidate in ("重复待验","压缩包","安装包") and a:
+                            row["verify"] = candidate
                             groups[a].append(row)
                     except (OSError, ValueError, RuntimeError) as ex:
                         issue(p, type(ex).__name__)
@@ -180,7 +232,7 @@ def inventory(root, ignored, progress, system=False):
 
     if offline(root.lstat()) or str(root) in ignored:
         raise ValueError("扫描根目录被忽略或为链接")
-    walk(root, 0, root != HOME and root != HOME/"Downloads")
+    walk(root, 0, root != HOME and not root.is_relative_to(HOME/"Downloads"))
     if root == HOME and system:
         extras = [Path("/Library/Updates"), Path("/Library/Application Support/MobileSync/Backup")] if MAC else []
         if WIN:
@@ -199,19 +251,23 @@ def inventory(root, ignored, progress, system=False):
         if len(group)<2:
             continue
         originals = {}
-        for row in sorted(group, key=lambda x: x["path"]):
+        for row in sorted(group, key=lambda r: (bool(r["key"]), r["path"])):
             try:
                 sig = digest(Path(row["path"]))
-                if sig in originals:
+                if sig not in originals:
+                    originals[sig] = row
+                elif row["key"]:
                     keeper = originals[sig]
-                    row.update(kind="重复包", keeper=keeper, sha=sig, why="SHA-256 一致，保留 "+keeper)
-                    for first in group:
-                        if first["path"] == keeper:
-                            first.update(key=None, risk="只读", why="重复组保留基准")
-                else:
-                    originals[sig] = row["path"]
-            except (OSError, ValueError):
+                    kind = "重复下载文件" if row["verify"]=="重复待验" else "重复包"
+                    row.update(kind=kind, keeper=keeper["path"], sha=sig, why="SHA-256 一致，保留 "+keeper["path"])
+                    keeper.update(key=None, risk="只读", why="重复组保留基准")
+            except (OSError, ValueError, RuntimeError):
                 row.update(key=None, risk="只读", why="校验失败")
+    for r in rows:
+        verify = r.pop("verify",None)
+        if verify=="重复待验" and not r.get("keeper"):
+            r.update(key=None,risk="只读",why="未找到可替代的副本或已作为保留基准")
+    rows = [r for r in rows if r["kind"]]
     bypath = {r["path"]: r for r in rows}
     safety = HOME/".cleanup-safety-backup"
     for r in rows:
