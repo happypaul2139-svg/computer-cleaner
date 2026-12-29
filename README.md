@@ -23,7 +23,7 @@
 
 ## 使用 AI Agent 启动
 
-适用于 Codex、WorkBuddy、Claude Code、DeepSeek Harness、豆包工作、千问办公等工具。百度搭子（DuMate）的接入条件见下表。点击工具名称可查看平台文档。
+适用于 Codex、WorkBuddy、Claude Code、DeepSeek Harness、豆包工作、千问办公等工具。点击工具名称可查看平台文档。
 
 **先确认运行位置。** Agent 需要能在你的电脑上运行 Python 3.9+、读取目标目录，并保持本地网页服务运行。如果任务只在云端或隔离沙箱运行，扫描结果只反映该环境。请改用上面的独立启动方式，无需上传个人文件或开放公网端口。
 
@@ -39,7 +39,6 @@
 | [DeepSeek Harness](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/skills) | 放到当前项目的 `.dsh/skills/computer-cleaner/`，确保该目录下直接包含 `SKILL.md`。 |
 | [豆包工作](https://www.doubao.com/work/docs/zh-cn/articles/081010973544) | 在「插件·技能·伙伴」的技能页选择「上传技能」，上传完整文件夹。 |
 | [千问办公（QwenWork）](https://docs.qwenwork.cn/features/skills) | 放到 `~/.qwenworkcn/skills/computer-cleaner/`，在新对话中按名称调用。 |
-| [百度搭子（DuMate）](https://cloud.baidu.com/doc/Dumate/s/5mmydgic3) | 本项目尚未确认桌面端能否直接导入并运行本机脚本。若客户端已提供本地执行工具，可让它读取解压目录并按下方提示启动。否则请独立运行。 |
 | [腾讯 CodeBuddy IDE](https://www.codebuddy.cn/docs/ide/Features/Skills) | 放到工作区的 `.codebuddy/skills/computer-cleaner/`。 |
 
 上表按各平台公开文档整理，尚未逐一完成客户端端到端测试。技能可导入与能否在本机执行脚本取决于客户端版本、授权范围和组织策略。`~` 表示用户主目录，Windows 下可用 `%USERPROFILE%` 定位。若已有同名技能，先核对版本，避免重复安装。
