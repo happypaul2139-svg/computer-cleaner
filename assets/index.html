@@ -5,7 +5,7 @@
 <p id="status">正在连接本机…</p>
 <section id="report" hidden>
 <div id="stats"></div><div id="bar"><div></div></div>
-<h2>可选清单</h2>
+<h2>文件与备份清单</h2>
 <div id="tools"><input type="search" id="q" placeholder="搜索文件名或完整路径">
 
 <select id="sort"><option>从大到小</option><option>从小到大</option><option>最新修改</option><option>最早修改</option></select></div>
@@ -14,5 +14,5 @@
 <footer><div><strong id="sum">未选择文件</strong><small id="net">移入回收站通常不会立即释放空间</small></div>
 <button id="clear">取消全选</button><button id="move" disabled>核对清单</button></footer>
 <dialog><h2>核对清理清单</h2><p>请确认无需保留原件。不会另建副本，也不会清空回收站。</p>
-<pre id="files"></pre><input id="phrase" placeholder="输入「确认移入」"><button id="cancel">返回</button><button id="confirm" disabled>确认移入</button></dialog>
+<strong class="warning" id="reviewTotal"></strong><pre id="files"></pre><input id="phrase" placeholder="输入「确认移入」"><button id="cancel">返回</button><button id="confirm" disabled>确认移入</button></dialog>
 <script src="/app.js"></script></html>

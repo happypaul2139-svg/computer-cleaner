@@ -1,5 +1,6 @@
-"""Local metadata inventory. Only known download artifacts can become actionable."""
+"""Local metadata inventory. Review user files separately from runtime dependencies."""
 import re
+from review import WHY, blocked, personal, backup_roots, fingerprint
 import hashlib
 import os
 from pathlib import Path
@@ -77,8 +78,31 @@ def project(p):
     return False
 
 
-def eligible(p):
+def safe_location(p):
     if not p.is_relative_to(HOME) or ".." in p.parts:
+        return False
+    return not any(blocked(n) or n.lower() in PROTECTED|SKIP for n in p.relative_to(HOME).parts[:-1])
+
+
+def review_kind(p, st, in_project):
+    if p.name.startswith((".", "$")) or st.st_nlink!=1:
+        return None
+    if not WIN and st.st_mode & 0o111 and p.suffix.lower() not in MEDIA:
+        return None
+    if re.search("password|credential|secret|cookie|token|密码|私钥|密钥", p.name, re.I):
+        return None
+    cat = category(p,st)
+    if cat and cat!="重复待验" and not in_project:
+        return cat
+    if not in_project and p.suffix.lower() in ARCHIVE|INSTALL:
+        return "压缩包" if p.suffix.lower() in ARCHIVE else "安装包"
+    if in_project and p.name.lower() in {"readme.md","license.md","requirements.txt","cmakelists.txt","agents.md","skill.md"}:
+        return None
+    return personal(p, in_project)
+
+
+def eligible(p, for_hash=False):
+    if not safe_location(p):
         return False
     folder = HOME
     for part in p.relative_to(HOME).parts[:-1]:
@@ -86,7 +110,7 @@ def eligible(p):
         if offline(folder.lstat()):
             return False
     return (p.resolve(strict=True)==p and p.stat().st_dev==HOME.stat().st_dev
-            and bool(category(p,p.lstat())))
+            and bool(category(p,p.lstat()) if for_hash else review_kind(p,p.lstat(),project(p))))
 
 
 def backup(p):
@@ -96,7 +120,7 @@ def backup(p):
 
 def digest(p):
     before = identity(p)
-    if not eligible(p):
+    if not eligible(p,for_hash=True):
         raise ValueError("超出允许范围")
     h = hashlib.sha256()
     with p.open("rb") as f:
@@ -144,10 +168,12 @@ def inventory(root, ignored, progress, system=False, quick=False):
                          why=reason, time=int(mtime), key=key, risk="需确认" if key else "只读"))
         return rows[-1]
 
-    def walk(folder, depth, protected=False, in_backup=False):
+    def walk(folder, depth, protected=False, in_backup=False, in_project=False):
         nonlocal total
         logical = blocks = 0
-        review = not protected and (folder==HOME or folder.is_relative_to(HOME/"Downloads"))
+        review = not protected
+        if review and not in_project and folder not in (HOME,HOME/"Downloads"):
+            in_project = in_project or folder.name.lower() in PROJECT or any((folder/x).exists() for x in (".git","package.json","pyproject.toml","go.mod"))
         try:
             with os.scandir(folder) as entries:
                 for e in entries:
@@ -163,15 +189,15 @@ def inventory(root, ignored, progress, system=False, quick=False):
                             continue
                         if stat.S_ISDIR(s.st_mode):
                             isback = backup(p) or folder.name == ".cleanup-safety-backup" or (n == "updates" and folder.name == "Library")
-                            lock = protected or n in PROTECTED or n.startswith(".") or isback
-                            if quick and ((folder==HOME and n!='downloads') or lock):
+                            lock = protected or n in PROTECTED or blocked(n) or n in {"mobilesync","windows.old","windowsimagebackup","filehistory"}
+                            if quick and lock:
                                 issue(p,'快速扫描跳过只读目录')
                                 continue
                             prior = skipped
-                            a, b = walk(p, depth+1, lock, in_backup or isback)
+                            a, b = walk(p, depth+1, lock, in_backup or (lock and isback), in_project)
                             logical += a
                             blocks += b
-                            if isback:
+                            if isback and lock:
                                 tip = "只读核对整套备份与原件，勿拆分删除"
                                 if "wechat" in str(p).lower() or "微信" in str(p):
                                     tip = "微信 → 迁移与备份 → 管理备份，先核实能否恢复"
@@ -211,21 +237,16 @@ def inventory(root, ignored, progress, system=False, quick=False):
                             kind = "一年未修改"
                         elif not protected and a >= 20*M and any(t in n for t in ("render","preview","草稿","副本","旧版","_v1")):
                             kind = "历史版本与渲染线索"
-                        candidate = None
-                        if review:
-                            candidate = category(p,s)
-                        if candidate and candidate!="重复待验":
-                            kind = candidate
-                        if not candidate and not kind:
+                        candidate = review_kind(p,s,in_project) if review else None
+                        verify = category(p,s) if review and folder.is_relative_to(HOME/"Downloads") else None
+                        kind = candidate or kind
+                        if not kind:
                             continue
-                        key = identity(p) if candidate and eligible(p) and not project(p) else None
-                        reason = "受保护或用途待核实，仅供查看"
-                        if key:
-                            reason = ("排障或审计仍需使用时请保留，确认已归档后再选" if candidate in
-                                      ("下载的诊断日志","崩溃日志","崩溃转储") else "请核实已安装或已解压，并确认无需原件")
-                        row = add(p, kind, a, None if WIN else b, reason, s.st_mtime, key)
-                        if candidate in ("重复待验","压缩包","安装包") and a:
-                            row["verify"] = candidate
+                        key = identity(p) if candidate else None
+                        reason = WHY.get(candidate,"可能是运行依赖、链接或受保护数据，仅供查看")
+                        row = add(p,kind,a,None if WIN else b,reason,s.st_mtime,key)
+                        if key and verify in ("重复待验","压缩包","安装包") and a:
+                            row["verify"] = verify
                             groups[a].append(row)
                     except (OSError, ValueError, RuntimeError) as ex:
                         issue(p, type(ex).__name__)
@@ -235,7 +256,27 @@ def inventory(root, ignored, progress, system=False, quick=False):
 
     if offline(root.lstat()) or str(root) in ignored:
         raise ValueError("扫描根目录被忽略或为链接")
-    walk(root, 0, root != HOME and not root.is_relative_to(HOME/"Downloads"))
+    walk(root, 0, not safe_location(root/"_probe"), False, project(root/"_probe") if root.is_relative_to(HOME) else False)
+    if root==HOME:
+        try:
+            for folder, label in backup_roots(HOME):
+                try:
+                    if not folder.is_dir() or folder.resolve()!=folder or offline(folder.lstat()):
+                        continue
+                    for batch in folder.iterdir():
+                        if batch.name.startswith(".") or not batch.is_dir() or str(batch) in ignored:
+                            continue
+                        try:
+                            sig,a,b,count = fingerprint(HOME,batch,label,offline,ignored)
+                            row=add(batch,label,a,None if WIN else b,WHY[label],batch.stat().st_mtime,sig)
+                            row["batch"]=count
+                            row["why"] += f" 整套共 {count} 个文件，可能与其他副本共享存储。"
+                        except (ValueError,OSError) as ex:
+                            issue(batch,str(ex))
+                except OSError as ex:
+                    issue(folder,type(ex).__name__)
+        except OSError as ex:
+            issue(HOME,type(ex).__name__)
     if root == HOME and system and not quick:
         extras = [Path("/Library/Updates"), Path("/Library/Application Support/MobileSync/Backup")] if MAC else []
         if WIN:
@@ -254,7 +295,7 @@ def inventory(root, ignored, progress, system=False, quick=False):
         if len(group)<2:
             continue
         originals = {}
-        for row in sorted(group, key=lambda r: (bool(r["key"]), r["path"])):
+        for row in sorted(group, key=lambda r: (r["kind"]!="项目素材",r["path"])):
             try:
                 sig = digest(Path(row["path"]))
                 if sig not in originals:
@@ -262,15 +303,14 @@ def inventory(root, ignored, progress, system=False, quick=False):
                 elif row["key"]:
                     keeper = originals[sig]
                     kind = "重复下载文件" if row["verify"]=="重复待验" else "重复包"
-                    row.update(kind=kind, keeper=keeper["path"], sha=sig, why="SHA-256 一致，保留 "+keeper["path"])
+                    row.update(kind=kind, keeper=keeper["path"], sha=sig, why="内容一致。移走后引用此路径的项目可能失效。保留 "+keeper["path"])
                     keeper.update(key=None, risk="只读", why="重复组保留基准")
             except (OSError, ValueError, RuntimeError):
                 row.update(key=None, risk="只读", why="校验失败")
     for r in rows:
-        verify = r.pop("verify",None)
-        if verify=="重复待验" and not r.get("keeper"):
-            r.update(key=None,risk="只读",why="未找到可替代的副本或已作为保留基准")
-    rows = [r for r in rows if r["kind"]]
+        r.pop("verify",None)
+    selectable_paths={r["path"] for r in rows if r.get("batch")}
+    rows=[r for r in rows if r.get("batch") or r["path"] not in selectable_paths]
     bypath = {r["path"]: r for r in rows}
     safety = HOME/".cleanup-safety-backup"
     for r in rows:
@@ -285,8 +325,6 @@ def inventory(root, ignored, progress, system=False, quick=False):
             elif len(relative.parts)==1:
                 r["why"] += " · 历史批次，原件状态未知"
     for i,row in enumerate(rows):
-        if row["kind"]=="压缩包" and row["key"]:
-            row.update(key=None, risk="只读", why="未证实有保留副本，可能是唯一原件")
         row["id"] = i
     return dict(rows=rows, dirs=sorted(sizes, reverse=True)[:200], errors=errors, skipped=skipped,
                 count=total, root=str(root), snapshots=snapshots() if system and not quick else [], quick=quick,

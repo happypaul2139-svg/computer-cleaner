@@ -30,7 +30,7 @@ class TestCleaner(unittest.TestCase):
         self.rows = {Path(r["path"]).name:r for r in self.data["rows"]}
 
     def test_only_allowed(self):
-        self.assertEqual({n for n,r in self.rows.items() if r["key"]},{"app.dmg","two.zip"})
+        self.assertEqual({n for n,r in self.rows.items() if r["key"]},{"app.dmg","two.zip","unique.rar","backup.dmg"})
         self.assertEqual(self.rows["old_backup"]["size"],4)
         self.assertTrue(scan.offline(Mock(st_mode=0,st_flags=0,st_file_attributes=0x1000)))
 
@@ -49,7 +49,7 @@ class TestCleaner(unittest.TestCase):
             f.truncate(21*scan.M)
         data=scan.inventory(self.home,set(),lambda n:None)
         items={Path(r["path"]).name:r for r in data["rows"] if r["key"]}
-        self.assertEqual(set(items),{"clip.mp4","app.dmg","two.zip","java_error_in_idea.hprof","example_application.log.1"})
+        self.assertEqual(set(items),{"clip.mp4","different.mp4","unique.rar","backup.dmg","app.dmg","two.zip","java_error_in_idea.hprof","example_application.log.1"})
         self.assertEqual(items["clip.mp4"]["keeper"],str(original))
         self.assertEqual(cleaner.check(items["clip.mp4"]),copy)
         original.unlink()
@@ -57,12 +57,12 @@ class TestCleaner(unittest.TestCase):
             cleaner.check(items["clip.mp4"])
 
     def test_ignored_and_protected(self):
-        for sub in ("node_modules","Cache","Backup",".git","OneDrive"):
+        for sub in ("node_modules","Cache","AppData",".git","OneDrive"):
             folder=self.downloads/sub
             folder.mkdir()
             (folder/"hidden.pkg").touch()
         data=scan.inventory(self.home,{str(self.downloads/"app.dmg")},lambda n:None)
-        self.assertEqual([Path(r["path"]).name for r in data["rows"] if r["key"]],["two.zip"])
+        self.assertEqual({Path(r["path"]).name for r in data["rows"] if r["key"]},{"two.zip","unique.rar","backup.dmg"})
 
     def test_quick_preserves_candidates(self):
         fast=scan.inventory(self.home,set(),lambda n:None,quick=True)
@@ -70,6 +70,53 @@ class TestCleaner(unittest.TestCase):
                          {r["path"] for r in self.data["rows"] if r["key"]})
         self.assertTrue(fast["quick"])
         self.assertFalse(any("old_backup" in r["path"] for r in fast["rows"]))
+
+    def test_personal_and_runtime(self):
+        files=["Documents/paper.pdf","Desktop/photo.jpg","Movies/frames_1/01.png","work/assets/clip.mov",
+               "Downloads/password.csv","Library/cache/user.mp4","Documents/Chrome.app/image.jpg",
+               "Documents/node_modules/assets/01.png","Pictures/Test.photoslibrary/a.jpg",
+               "Documents/tool.exe","Documents/config/secret.txt","work/src/code.py","workspace/pkg/mod/sample/logo.png","software/go/docs/sample.md"]
+        for name in files:
+            p=self.home/name
+            p.parent.mkdir(exist_ok=True,parents=True)
+            p.write_text("sample")
+        for mode in (True,False):
+            data=scan.inventory(self.home,set(),lambda n:None,quick=mode)
+            keys={str(Path(r["path"]).relative_to(self.home)):r for r in data["rows"] if r["key"]}
+            for i,name in enumerate(files):
+                self.assertEqual(str(Path(name)) in keys,i<4,name)
+                if i<4:
+                    r=keys[str(Path(name))]
+                    self.assertTrue(r["why"])
+                    self.assertEqual(cleaner.check(r),self.home/name)
+
+    def test_whole_backup(self):
+        folder=self.home/"Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/old_backup"/("a"*32)
+        folder.mkdir(parents=True)
+        f=folder/"piece"
+        f.write_bytes(b"data")
+        for quick in (True,False):
+            rows=scan.inventory(self.home,set(),lambda n:None,quick=quick)["rows"]
+            batches=[r for r in rows if r.get("batch")]
+            self.assertEqual(len(batches),1)
+            self.assertEqual(cleaner.check(batches[0]),folder)
+            self.assertFalse(any(Path(r["path"])==f for r in rows))
+        f.write_bytes(b"changes")
+        with self.assertRaises(ValueError):
+            cleaner.check(batches[0])
+        data=scan.inventory(self.home,{str(f)},lambda n:None,quick=True)
+        self.assertFalse(any(r.get("batch") for r in data["rows"]))
+
+    def test_link_in_backup(self):
+        folder=self.home/".cleanup-safety-backup/Users"
+        folder.mkdir(parents=True)
+        (folder/"keep.txt").write_text("test")
+        try:
+            (folder/"linked").symlink_to(self.downloads)
+        except OSError:
+            self.skipTest("links unavailable")
+        data=scan.inventory(self.home,set(),lambda n:None,quick=True)
+        self.assertFalse(any(r.get("batch") for r in data["rows"]))
 
     def test_modified_keeper(self):
         (self.downloads/"one.zip").write_text("edit")

@@ -17,7 +17,8 @@ async function api(cmd,extra={}){
 window.onunhandledrejection=e=>alert(e.reason.message);
 const chosen=()=>data.rows.filter(r=>selected.has(r.id));
 function update(){
- const a=chosen(), shown=new Set(visible), hidden=a.filter(r=>!shown.has(r)).length;
+ const a=chosen(),shown=new Set(groups.filter(([b,rs])=>rs.length===1&&b.closest('.row')&&b.closest('details').open).map(([b,rs])=>rs[0].id));
+ const hidden=a.filter(r=>!shown.has(r.id)).length;
  $('sum').textContent='已选 '+a.length+' 项（隐藏 '+hidden+'） · 逻辑大小 '+fmt(sum(a))+' · 分配量 '+fmt(sum(a,'allocated'));
  $('net').textContent='预计立即释放 ≈ 0 B · 预计剩余 ≈ '+fmt(data.disk[2])+' · 清空后净释放未知（可能共享存储）';
  $('move').disabled=!a.length;
@@ -37,7 +38,7 @@ function render(){
  const list=$('list');list.replaceChildren();groups=[];visible=[];
  const q=$('q').value.toLowerCase(), match=x=>x.toLowerCase().includes(q);
  const extra=$('extra');extra.replaceChildren();
- $('hint').textContent=data.readonly?'当前以只读模式启动，所有条目均不可勾选。':'按类别勾选，只选择已确认不再需要的文件。全选仅限当前搜索结果。';
+ $('hint').textContent=data.readonly?'当前以只读模式启动，所有条目均不可勾选。':'清单可能包含唯一原件。用途按路径和格式推断，全选包含未展开的匹配项。移走文件可能使引用失效。';
  const sort=$('sort').selectedIndex;
  const filtered=data.rows.filter(r=>match(r.path+' '+r.kind))
  .sort((a,b)=>[b.size-a.size,a.size-b.size,b.time-a.time,a.time-b.time][sort]);
@@ -47,23 +48,24 @@ function render(){
  const kinds=new Map();
  for(const r of items){if(!kinds.has(r.kind))kinds.set(r.kind,[]);kinds.get(r.kind).push(r)}
  for(const [kind,rs] of kinds){
- const [d,s]=panel(target,kind+' · '+rs.length+' 项',selectable);
- if(selectable){const label=el(s,'label','全选');label.prepend(checkbox(label,rs));label.onclick=e=>e.stopPropagation();}
+ const [d,s]=panel(target,kind+' · '+rs.length+(rs[0].batch?' 套':' 项'),selectable);
+ if(selectable)d.ontoggle=update;
+ if(selectable){const label=el(s,'label','全选 '+rs.length+' 项');label.prepend(checkbox(label,rs));label.onclick=e=>e.stopPropagation();}
  el(s,'strong',selectable?fmt(sum(rs)):'仅查看');
- if(selectable&&!rs[0].keeper)el(d,'small',rs[0].why,'notice');
+ if(selectable&&!rs[0].keeper&&!rs[0].batch)el(d,'small',rs[0].why,'notice');
  let pos=0;
  function more(){
- const end=selectable?rs.length:Math.min(rs.length,pos+80);
+ const end=Math.min(rs.length,pos+(pos===0?20:100));
  for(;pos<end;pos++){
  const r=rs[pos],row=el(d,'div','','row');if(r.key)checkbox(row,[r]);
  const box=el(row,'div','','name');el(box,'b',r.path.split(/[\\/]/).pop());el(box,'small',r.path);
- if(!selectable||r.keeper)el(box,'small',r.why);
+ if(!selectable||r.keeper||r.batch)el(box,'small',r.why,r.batch?'warning':'');
  el(row,'small',new Date(r.time*1000).toLocaleDateString());
  el(row,'strong',fmt(r.size));
  btn(row,'所在目录',()=>api('show',{ids:[r.id]}));
  if(!data.readonly)btn(row,'忽略',async()=>{if(confirm('以后跳过此路径并重新扫描？')){await api('ignore',{ids:[r.id]});load()}})
  }
- if(pos<rs.length){const b=btn(d,'展开更多',()=>{b.remove();more();update()})}
+ if(pos<rs.length){const b=btn(d,'继续显示（剩余 '+(rs.length-pos)+' 项）',()=>{b.remove();more();update()})}
  }
  more()
  }
@@ -91,9 +93,9 @@ async function load(){
  if(last){let add=0,change=0;for(const [p,n] of now){if(!last.has(p))add++;else if(last.get(p)!==n)change++}
  delta=' · 新增 '+add+' · 消失 '+(last.size-now.size+add)+' · 大小变化 '+change}
  last=now;
- $('status').textContent=(d.readonly?'只读模式 · ':'')+(d.quick?'快速扫描 · 主目录顶层与下载目录':'扫描目录 · '+d.root)+' · '+new Date(d.stamp*1000).toLocaleString()+' · '+d.count+' 个文件 · 跳过 '+d.skipped+delta;
+ $('status').textContent=(d.readonly?'只读模式 · ':'')+(d.quick?'快速扫描 · 个人文件与独立备份':'扫描目录 · '+d.root)+' · '+new Date(d.stamp*1000).toLocaleString()+' · '+d.count+' 个文件 · 跳过 '+d.skipped+delta;
  $('stats').replaceChildren();
- for(const [k,v] of [['卷总量',d.disk[0]],['已用',d.disk[1]],['可用',d.disk[2]],['可选文件 · '+d.rows.filter(r=>r.key).length+' 项',sum(d.rows.filter(r=>r.key))]]){
+ for(const [k,v] of [['卷总量',d.disk[0]],['已用',d.disk[1]],['可用',d.disk[2]],['可选逻辑大小 · '+d.rows.filter(r=>r.key).length+' 项',sum(d.rows.filter(r=>r.key))]]){
  const a=el($('stats'),'div');el(a,'small',k);el(a,'strong',fmt(v))}
  $('bar').firstChild.style.width=100*(1-d.disk[2]/d.disk[0])+'%';
  $('report').hidden=false;$('refresh').disabled=false;render()
@@ -106,13 +108,15 @@ $('move').onclick=async()=>{
  const ids=[...selected];$('move').disabled=true;$('move').textContent='正在校验…';
  let d;try{d=await api('preview',{ids})}finally{$('move').textContent='核对清单';update()}
  if(ids.join()!==[...selected].join())return;ticket={ids,ticket:d.ticket};
- $('files').textContent=d.files.join('\n');$('phrase').value='';$('confirm').disabled=true;dialog.showModal()
+ $('files').textContent=d.files.join('\n\n');
+ const batches=chosen().filter(r=>r.batch).length;
+ $('reviewTotal').textContent='将移入回收站 '+ids.length+' 项，共 '+fmt(sum(chosen()))+'。'+(batches?'其中包含 '+batches+' 套完整备份，移走后将失去相应的本地恢复路径。':'请核对原件、用途和项目引用。');$('phrase').value='';$('confirm').disabled=true;dialog.showModal()
 };
 $('cancel').onclick=()=>dialog.close();
 $('phrase').oninput=()=>$('confirm').disabled=$('phrase').value!=='确认移入';
 $('confirm').onclick=async()=>{
  $('confirm').disabled=true;
- const d=await api('move',{...ticket,confirm:$('phrase').value});dialog.close();
+ let d;try{d=await api('move',{...ticket,confirm:$('phrase').value})}finally{dialog.close()}
  alert('已移入 '+d.done.length+' 项，可用 '+fmt(d.free)+'\n'+d.done.join('\n')+'\n'+d.errorText);load()
 };
 load();

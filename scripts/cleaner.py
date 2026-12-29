@@ -10,6 +10,8 @@ import threading
 import webbrowser
 from scan import HOME, MAC, WIN, eligible, project, identity, inventory, digest
 from recycle import recycle
+from review import fingerprint
+import scan as inventory_mod
 
 ASSETS = Path(__file__).resolve().parents[1]/"assets"
 CONFIG = HOME/".computer-cleaner-ignore.json"
@@ -20,7 +22,12 @@ pending = {}
 
 def check(row):
     p = Path(row["path"])
-    if not row["key"] or not eligible(p) or project(p) or identity(p) != row["key"]:
+    if row.get("batch"):
+        if not row["key"] or fingerprint(inventory_mod.HOME,p,row["kind"],inventory_mod.offline,
+                                         state.get("ignored",[]))[0]!=row["key"]:
+            raise ValueError("备份内容或路径已变化，请重新扫描")
+        return p
+    if not row["key"] or not eligible(p) or identity(p) != row["key"]:
         raise ValueError("文件已变化或被保护，请重新扫描")
     if "keeper" in row:
         for path in [Path(row["keeper"]), p]:
@@ -87,7 +94,7 @@ def action(d):
                 pending.clear()
                 ticket = secrets.token_hex(24)
                 pending[ticket] = ids
-                return dict(ticket=ticket, files=[r["path"] for r in rows])
+                return dict(ticket=ticket, files=[r["path"]+" — "+r["why"] for r in rows])
             if pending.pop(d.get("ticket"), None)!=ids or d.get("confirm")!="确认移入":
                 raise ValueError("请重新确认")
             done = []

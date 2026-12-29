@@ -24,3 +24,6 @@ dialog::backdrop{background:#10283280}pre{max-height:44vh;overflow:auto;white-sp
 #list .row{padding:10px 16px;content-visibility:auto;contain-intrinsic-size:auto 76px}
 #list summary{position:sticky;top:0;z-index:1}#list details{overflow:visible}
 footer{z-index:3}.row strong{min-width:85px;text-align:right}
+
+.warning{color:#954508;font-weight:600}#files{font-family:inherit;line-height:1.6}
+#list details>button{margin:10px 16px}#list .row:has(.warning){background:#fffbf3}
