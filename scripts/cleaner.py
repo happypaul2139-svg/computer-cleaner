@@ -1,5 +1,5 @@
 import argparse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -138,13 +138,19 @@ def action(d):
     return {}
 
 
+action_lock = threading.Lock()
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30
+
     def log_message(self, *args):
         pass
 
     def reply(self, body, mime="application/json"):
         self.send_response(200)
         self.send_header("Content-Type", mime+"; charset=utf-8")
+        self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store")
         self.send_header("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("X-Content-Type-Options","nosniff")
@@ -165,7 +171,10 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers["Content-Length"])
             if not 0<n<1000000:
                 raise ValueError("请求过大")
-            result = action(json.loads(self.rfile.read(n)))
+            request = json.loads(self.rfile.read(n))
+            # Idle or slow sockets must not block other clients. Serialize mutations only.
+            with action_lock:
+                result = action(request)
         except Exception as ex:
             result = dict(error=str(ex))
         self.reply(json.dumps(result).encode())
@@ -173,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--root", type=Path, default=HOME)
     parser.add_argument("--quick", action="store_true", help="只扫描所有可勾选位置，跳过受保护目录统计")
     parser.add_argument("--read-only", action="store_true")
@@ -183,7 +193,7 @@ if __name__=="__main__":
         parser.error("请选择主目录所在卷上的本地真实目录")
     readonly = args.read_only
     ignored = set(json.loads(CONFIG.read_text()) if CONFIG.is_file() and not CONFIG.is_symlink() else [])
-    server = HTTPServer(("127.0.0.1",0), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1",args.port), Handler)
     address = "127.0.0.1:"+str(server.server_port)
     url = "http://"+address+"/#"+token
     print(url, flush=True)
