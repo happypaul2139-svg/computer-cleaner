@@ -279,11 +279,80 @@ function render(){
  if(!all.length)el(list,'p',only?'没有匹配的已选项。':q?'没有匹配的清理项目。':'没有找到可清理项目。');
  $('only').textContent=only?'显示全部':'只看已选';$('only').classList.toggle('active',only);update()
 }
+const working=$('working');
+working.oncancel=e=>e.preventDefault();
+function duration(seconds){
+ return (seconds>=60?Math.floor(seconds/60)+' 分 ':'')+seconds%60+' 秒'
+}
+function paintProgress(p){
+ const moving=p.stage==='move', pct=Math.floor(p.count*100/p.total);
+ $('workTitle').textContent=moving?'正在移入回收站':'正在核对文件';
+ $('workBar').value=pct;
+ $('percent').textContent=pct+'%';
+ $('workCount').textContent=(moving?'已移入 ':'已核对 ')+p.count+' / '+p.total+' 项 · '+fmt(p.size);
+ $('elapsed').textContent='已用 '+duration(p.elapsed);
+ $('workFile').textContent=p.name?((p.step==='recycle'?'正在移动':'正在检查')+' · '+p.name):'准备中…';
+ $('workTip').textContent=moving?'请勿重复提交。移入回收站后仍可恢复。':'正在检查文件是否发生变化。此时不会移动文件。';
+ if(!working.open)working.showModal()
+}
+function showResult(p){
+ const failed=!!p.failed;
+ $('outcome').hidden=false;
+ $('outcome').classList.toggle('stopped',failed);
+ $('outcomeTitle').textContent=(failed?'已停止':'已完成')+' · 已移入回收站 '+p.count+' / '+p.total+' 项 · '+fmt(p.size)+' · 用时 '+duration(p.elapsed);
+ $('reason').textContent=failed?'失败 1 项，后续 '+(p.total-p.count-1)+' 项未处理。停止位置：'+p.failed+'。原因：'+p.message:'这些文件仍在回收站中，可从那里恢复。';
+}
+async function tracked(stage,payload){
+ const moving=stage==='move';
+ let active=true, timer;
+ busy=true;
+ paintProgress({stage,count:0,total:payload.ids.length,elapsed:0,size:0});
+ async function poll(){
+  try{
+   const p=await api('progress');
+   if(active&&p.stage===stage&&p.active)paintProgress(p)
+  }catch(e){
+   if(active)$('workTip').textContent='暂时无法读取进度，请勿重复提交。'
+  }
+  if(active)timer=setTimeout(poll,350)
+ }
+ timer=setTimeout(poll,100);
+ try{
+  return await api(stage,payload)
+ }catch(e){
+  if(moving){
+   $('outcome').hidden=false;$('outcome').classList.add('stopped');
+   $('outcomeTitle').textContent='需要核对本次操作结果';
+   $('reason').textContent=e.message+'。请刷新查看进度，不要重复提交。';
+   $('report').hidden=true;
+   return null
+  }
+  throw e
+ }finally{
+  active=false;clearTimeout(timer);working.close();busy=false
+ }
+}
+async function resume(){
+ let p;
+ try{p=await api('progress')}catch(e){return load()}
+ if(p.active){paintProgress(p);return setTimeout(resume,400)}
+ working.close();
+ if(p.stage==='move')showResult(p);
+ return load()
+}
+$('dismiss').onclick=()=>{$('outcome').hidden=true};
+
 async function load(){
  $('report').hidden=true;$('refresh').disabled=$('move').disabled=true;
  selected.clear();only=false;$('sum').textContent='未选择文件';
- const d=await api('state');
- if(d.busy){$('status').textContent='正在本机扫描 · 已检查 '+d.count+' 个文件';return setTimeout(load,900)}
+ $('scanning').hidden=false;
+ let d;
+ try{d=await api('state')}catch(e){
+  $('status').textContent='读取清单失败 · '+e.message;
+  $('scanning').hidden=true;$('refresh').disabled=false;return
+ }
+ if(d.busy){$('status').textContent='正在更新清单 · 已检查 '+d.count.toLocaleString()+' 个文件';return setTimeout(load,900)}
+ $('scanning').hidden=true;
  if(!d.spaceVersion){$('status').textContent='请重新启动清理助手并使用新的链接。';return}
  data=d;
  data.rows=d.rows.filter(r=>r.key||r.candidate);
@@ -308,7 +377,7 @@ $('clear').onclick=()=>{selected.clear();if(only){only=false;render()}else if(da
 const dialog=$('review');
 $('move').onclick=async()=>{
  const rows=chosen(),ids=rows.map(r=>r.id);busy=true;$('move').disabled=true;$('move').textContent='正在校验…';
- let d;try{d=await api('preview',{ids})}finally{busy=false;$('move').textContent='核对清单';update()}
+ let d;try{d=await tracked('preview',{ids})}finally{busy=false;$('move').textContent='核对清单';update()}
  if(ids.join()!==chosen().map(r=>r.id).join())return;
  ticket={ids,ticket:d.ticket};
  const sections=new Map();
@@ -328,8 +397,15 @@ $('move').onclick=async()=>{
 $('cancel').onclick=()=>dialog.close();
 $('phrase').oninput=()=>$('confirm').disabled=$('phrase').value!=='确认移入';
 $('confirm').onclick=async()=>{
+ if(busy||$('confirm').disabled)return;
  $('confirm').disabled=true;
- let d;try{d=await api('move',{...ticket,confirm:$('phrase').value})}finally{dialog.close()}
- alert('已移入 '+d.done.length+' 项，剩余空间 '+fmt(d.free)+'\n'+d.done.join('\n')+'\n'+d.errorText);load()
+ const payload={...ticket,confirm:$('phrase').value};
+ dialog.close();
+ const result=await tracked('move',payload);
+ if(!result)return;
+ if(result.summary)showResult(result.summary);
+ else if(result.done)showResult({count:result.done.length,total:payload.ids.length,size:0,elapsed:0,failed:result.errorText,message:result.errorText});
+ window.scrollTo(0,0);
+ load()
 };
-load();
+resume();

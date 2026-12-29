@@ -142,6 +142,24 @@ class TestCleaner(unittest.TestCase):
                 cleaner.reveal(self.downloads/"gone")
             self.assertEqual(run.call_count,2)
 
+    def test_move_progress_and_failure(self):
+        rows=[self.rows[k] for k in ("app.dmg","unique.rar","two.zip")]
+        ids=[r["id"] for r in rows]
+        snapshots=[]
+        def simulate(path):
+            snapshots.append(cleaner.progress_status())
+            if len(snapshots)==2:
+                raise OSError("mock failure")
+        with patch.object(cleaner,"recycle",simulate), patch.object(cleaner,"scan"):
+            result=cleaner.process_selection("move",rows,ids)
+        self.assertEqual([s["count"] for s in snapshots],[0,1])
+        self.assertTrue(all(s["active"] and s["step"]=="recycle" for s in snapshots))
+        summary=result["summary"]
+        self.assertEqual(summary["failed"],rows[1]["path"])
+        self.assertEqual(summary["size"],rows[0]["size"])
+        self.assertEqual(summary["count"],1)
+        self.assertFalse(summary["active"])
+
     def test_ticket(self):
         cleaner.state = dict(self.data,version="test")
         cleaner.readonly=False

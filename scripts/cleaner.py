@@ -7,6 +7,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+import time
 import webbrowser
 from scan import HOME, MAC, WIN, eligible, project, identity, inventory, digest
 from recycle import recycle
@@ -20,6 +21,54 @@ CONFIG = HOME/".computer-cleaner-ignore.json"
 token = secrets.token_urlsafe(32)
 state = {}
 pending = {}
+
+
+# Publish a fresh snapshot per step. Polling never waits behind the move lock.
+progress = {}
+
+
+def report(**changes):
+    global progress
+    progress = {**progress, **changes}
+
+
+def progress_status():
+    snapshot = progress
+    current = state
+    elapsed = snapshot.get("ended",time.monotonic()) - snapshot.get("started",time.monotonic())
+    return dict(snapshot, elapsed=max(0,int(elapsed)), scanning=bool(current.get("busy")),
+                scanned=current.get("count",0), scanError=current.get("error"))
+
+
+def process_selection(cmd, rows, ids):
+    global progress
+    moving = cmd == "move"
+    progress = dict(stage=cmd, started=time.monotonic(), total=len(rows), count=0,
+                    size=0, active=True, name="", failed="", message="")
+    done = []
+    try:
+        for row in rows:
+            report(name=Path(row["path"]).name, step="check")
+            path = check(row)
+            if moving:
+                report(step="recycle")
+                recycle(path)
+            done.append(row["path"])
+            report(count=len(done),size=progress["size"]+row["size"])
+    except Exception as ex:
+        report(failed=row["path"],message=str(ex) or type(ex).__name__)
+        if not moving:
+            raise
+    finally:
+        report(active=False,ended=time.monotonic())
+    if not moving:
+        pending.clear()
+        ticket = secrets.token_hex(24)
+        pending[ticket] = ids
+        return dict(ticket=ticket)
+    result = dict(done=done,errorText=progress["message"],summary=progress_status())
+    scan()
+    return result
 
 
 def reveal(path):
@@ -119,26 +168,9 @@ def action(d,snapshot=None):
         if cmd == "ignore":
             ignored.update(r["path"] for r in rows)
         elif cmd in ("preview","move") and not readonly:
-            if cmd == "preview":
-                for r in rows:
-                    check(r)
-                pending.clear()
-                ticket = secrets.token_hex(24)
-                pending[ticket] = ids
-                return dict(ticket=ticket, files=[r["path"]+" — "+r["why"] for r in rows])
-            if pending.pop(d.get("ticket"), None)!=ids or d.get("confirm")!="确认移入":
+            if cmd=="move" and (pending.pop(d.get("ticket"),None)!=ids or d.get("confirm")!="确认移入"):
                 raise ValueError("请重新确认")
-            done = []
-            error = ""
-            try:
-                for r in rows:
-                    recycle(check(r))
-                    done.append(r["path"])
-            except Exception as ex:
-                error = str(ex)
-            free = shutil.disk_usage(root).free
-            scan()
-            return dict(done=done, errorText=error, free=free)
+            return process_selection(cmd,rows,ids)
         else:
             raise ValueError("操作不可用")
     if CONFIG.is_symlink():
@@ -186,7 +218,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("请求过大")
             request = json.loads(self.rfile.read(n))
             # Idle or slow sockets must not block other clients. Serialize mutations only.
-            if request.get("cmd") in ("inspect","show"):
+            if request.get("cmd")=="progress":
+                result=progress_status()
+            elif request.get("cmd") in ("inspect","show"):
                 # Slow native viewers should not block page loads or other clients.
                 with action_lock:
                     if state.get("busy") or request.get("version")!=state.get("version"):
