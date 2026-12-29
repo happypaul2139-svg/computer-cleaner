@@ -1,3 +1,4 @@
+from space_usage import account
 """Classify user-managed data separately from applications and their state."""
 import hashlib
 import os
@@ -81,7 +82,7 @@ def backup_roots(home):
         yield home/rel, "设备备份"
 
 
-def fingerprint(home, path, kind, offline, ignored):
+def fingerprint(home, path, kind, offline, ignored, usage=None):
     """Only whole, non-overlapping backup sets, with a fresh metadata snapshot."""
     if (path.parent, kind) not in backup_roots(home) or path.name.startswith("."):
         raise ValueError("不是已知备份集")
@@ -109,6 +110,8 @@ def fingerprint(home, path, kind, offline, ignored):
         if stat.S_ISDIR(s.st_mode):
             todo.extend(sorted(p.iterdir()))
         elif stat.S_ISREG(s.st_mode) and s.st_nlink==1:
+            if usage is not None:
+                account(usage,p,getattr(s,"st_blocks",0)*512)
             size += s.st_size
             blocks += getattr(s,"st_blocks",0)*512
             count += 1

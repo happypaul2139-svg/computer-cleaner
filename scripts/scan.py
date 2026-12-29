@@ -1,5 +1,6 @@
 """Local metadata inventory. Review user files separately from runtime dependencies."""
 import re
+from space_usage import account
 from review import WHY, blocked, personal, backup_roots, fingerprint
 import hashlib
 import os
@@ -245,6 +246,8 @@ def inventory(root, ignored, progress, system=False, quick=False):
                         key = identity(p) if candidate else None
                         reason = WHY.get(candidate,"可能是运行依赖、链接或受保护数据，仅供查看")
                         row = add(p,kind,a,None if WIN else b,reason,s.st_mtime,key)
+                        if key:
+                            account(row,p,row["allocated"])
                         if key and verify in ("重复待验","压缩包","安装包") and a:
                             row["verify"] = verify
                             groups[a].append(row)
@@ -267,8 +270,10 @@ def inventory(root, ignored, progress, system=False, quick=False):
                         if batch.name.startswith(".") or not batch.is_dir() or str(batch) in ignored:
                             continue
                         try:
-                            sig,a,b,count = fingerprint(HOME,batch,label,offline,ignored)
+                            usage={}
+                            sig,a,b,count = fingerprint(HOME,batch,label,offline,ignored,usage)
                             row=add(batch,label,a,None if WIN else b,WHY[label],batch.stat().st_mtime,sig)
+                            row.update(usage)
                             row["batch"]=count
                             row["why"] += f" 整套共 {count} 个文件，可能与其他副本共享存储。"
                         except (ValueError,OSError) as ex:

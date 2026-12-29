@@ -27,3 +27,9 @@ footer{z-index:3}.row strong{min-width:85px;text-align:right}
 
 .warning{color:#954508;font-weight:600}#files{font-family:inherit;line-height:1.6}
 #list details>button{margin:10px 16px}#list .row:has(.warning){background:#fffbf3}
+
+#stats strong{font-size:19px}#stats div:last-child{min-width:172px}
+.amount{text-align:right}.amount strong{font-size:13px}
+#list .row.located,#extra .row.located{outline:2px solid #12897a;background:#dbf7ef}
+.location-note{flex-basis:100%;display:flex;gap:12px;align-items:center;justify-content:space-between}
+#list summary strong{color:#126558}

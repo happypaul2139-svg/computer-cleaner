@@ -10,6 +10,7 @@ import threading
 import webbrowser
 from scan import HOME, MAC, WIN, eligible, project, identity, inventory, digest
 from recycle import recycle
+from finder import select_in_finder
 from review import fingerprint
 import scan as inventory_mod
 
@@ -25,7 +26,7 @@ def reveal(path):
     if not path.exists() or path.is_symlink() or path.resolve(strict=True) != path:
         raise ValueError("目标已移动、已删除或路径已变化，请重新扫描")
     if MAC:
-        subprocess.run(["/usr/bin/open", "-R", str(path)], check=True, timeout=15)
+        select_in_finder(path)
     elif WIN:
         # A fully qualified PIDL and zero children select the item in its parent.
         import ctypes as c
@@ -70,7 +71,7 @@ def scan():
             if readonly or not (MAC or WIN):
                 for row in data["rows"]:
                     row.update(key=None, risk="只读")
-            state = dict(data, readonly=readonly, ignored=sorted(ignored), version=secrets.token_hex(12))
+            state = dict(data, spaceVersion=1, readonly=readonly, ignored=sorted(ignored), version=secrets.token_hex(12))
         except Exception as ex:
             state = dict(error=str(ex))
     threading.Thread(target=run, daemon=True).start()
@@ -99,7 +100,7 @@ def action(d):
         p = Path(rows[0]["path"])
         if cmd == "show":
             reveal(p)
-            return {}
+            return {"requested":True}
         if readonly and cmd == "ignore":
             raise ValueError("只读模式下不可修改忽略名单")
         if cmd == "ignore":
