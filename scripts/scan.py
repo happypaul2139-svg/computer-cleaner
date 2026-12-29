@@ -1,6 +1,7 @@
 """Local metadata inventory. Review user files separately from runtime dependencies."""
 import re
 from space_usage import account
+from volumes import coverage
 from review import WHY, blocked, personal, backup_roots, fingerprint
 import hashlib
 import os
@@ -102,8 +103,19 @@ def review_kind(p, st, in_project):
     return personal(p, in_project)
 
 
+def diagnostic(p, st):
+    if st.st_nlink!=1 or offline(st) or p.name.startswith("."):
+        return False
+    if MAC:
+        return (p.parent==HOME/"Library/Logs/DiagnosticReports" and
+                p.suffix.lower() in {".ips",".crash",".hang",".spin"})
+    if WIN:
+        return p.parent==HOME/"AppData/Local/CrashDumps" and p.suffix.lower()==".dmp"
+    return False
+
+
 def eligible(p, for_hash=False):
-    if not safe_location(p):
+    if not safe_location(p) and not (p.is_relative_to(HOME) and diagnostic(p,p.lstat())):
         return False
     folder = HOME
     for part in p.relative_to(HOME).parts[:-1]:
@@ -111,7 +123,7 @@ def eligible(p, for_hash=False):
         if offline(folder.lstat()):
             return False
     return (p.resolve(strict=True)==p and p.stat().st_dev==HOME.stat().st_dev
-            and bool(category(p,p.lstat()) if for_hash else review_kind(p,p.lstat(),project(p))))
+            and bool(category(p,p.lstat()) if for_hash else diagnostic(p,p.lstat()) or review_kind(p,p.lstat(),project(p))))
 
 
 def backup(p):
@@ -152,7 +164,14 @@ def snapshots():
     return result
 
 
-def inventory(root, ignored, progress, system=False, quick=False):
+def inventory(root, ignored, progress, system=False, quick=False, full=False, phase=None):
+    deferred=[]
+    volumes=[]
+    reasons=defaultdict(int)
+    def step(text):
+        if phase:
+            phase(text)
+    step("检查个人文件和独立备份")
     rows, errors, sizes, seen = [], [], [], set()
     groups = defaultdict(list)
     started = time.time()
@@ -161,6 +180,7 @@ def inventory(root, ignored, progress, system=False, quick=False):
     def issue(p, reason):
         nonlocal skipped
         skipped += 1
+        reasons[reason]+=1
         if len(errors) < 300:
             errors.append([str(p), reason])
 
@@ -191,6 +211,9 @@ def inventory(root, ignored, progress, system=False, quick=False):
                         if stat.S_ISDIR(s.st_mode):
                             isback = backup(p) or folder.name == ".cleanup-safety-backup" or (n == "updates" and folder.name == "Library")
                             lock = protected or n in PROTECTED or blocked(n) or n in {"mobilesync","windows.old","windowsimagebackup","filehistory"}
+                            if full and lock:
+                                deferred.append(p)
+                                continue
                             if quick and lock:
                                 issue(p,'快速扫描跳过只读目录')
                                 continue
@@ -282,7 +305,28 @@ def inventory(root, ignored, progress, system=False, quick=False):
                     issue(folder,type(ex).__name__)
         except OSError as ex:
             issue(HOME,type(ex).__name__)
-    if root == HOME and system and not quick:
+    if full:
+        step("扫描内置磁盘、隐藏目录和应用数据")
+        def visit(entry,st):
+            if not entry.name.lower().endswith((".ips",".crash",".hang",".spin",".dmp")):
+                return
+            path=Path(entry.path)
+            if not diagnostic(path,st):
+                return
+            try:
+                key=identity(path)
+                row=add(path,"崩溃日志",st.st_size,None if WIN else st.st_blocks*512,
+                        WHY["崩溃日志"],st.st_mtime,key)
+                account(row,path,row["allocated"])
+            except (OSError,ValueError):
+                issue(path,"诊断文件已变化")
+        extra,volumes,omissions=coverage(HOME,deferred,ignored,SKIP,offline,
+                                         lambda n: progress(total+n),visit)
+        total+=extra
+        for reason,n in omissions.items():
+            reasons[reason]+=n
+            skipped+=n
+    if root == HOME and system and not quick and not full:
         extras = [Path("/Library/Updates"), Path("/Library/Application Support/MobileSync/Backup")] if MAC else []
         if WIN:
             extras = [Path(root.anchor)/n for n in ("Windows.old", "WindowsImageBackup","FileHistory")]
@@ -296,6 +340,7 @@ def inventory(root, ignored, progress, system=False, quick=False):
                 pass
             except OSError:
                 issue(folder,"无法读取系统目录")
+    step("核对重复文件")
     for group in groups.values():
         if len(group)<2:
             continue
@@ -331,6 +376,7 @@ def inventory(root, ignored, progress, system=False, quick=False):
                 r["why"] += " · 历史批次，原件状态未知"
     for i,row in enumerate(rows):
         row["id"] = i
-    return dict(rows=rows, dirs=sorted(sizes, reverse=True)[:200], errors=errors, skipped=skipped,
+    step("汇总结果")
+    return dict(full=full,volumes=volumes,reasons=dict(reasons),rows=rows, dirs=sorted(sizes, reverse=True)[:200], errors=errors, skipped=skipped,
                 count=total, root=str(root), snapshots=snapshots() if system and not quick else [], quick=quick,
                 disk=shutil.disk_usage(root), stamp=int(time.time()))

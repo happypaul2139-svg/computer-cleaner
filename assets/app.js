@@ -342,8 +342,25 @@ async function resume(){
 }
 $('dismiss').onclick=()=>{$('outcome').hidden=true};
 
+function scanSummary(d){
+ const roots=d.volumes||[],reasons=d.reasons||{};
+ const mode=d.full?(roots.length?'全面扫描':'仅扫描主目录'):d.quick?'快速扫描':'指定目录扫描';
+ const scope=$('scope');scope.replaceChildren();
+ $('coverage').hidden=false;
+ $('status').textContent=mode+' · 已检查 '+d.count.toLocaleString()+' 个文件 · '+new Date(d.stamp*1000).toLocaleString();
+ if(d.full&&roots.length){
+  el(scope,'p','识别到 '+roots.length+' 个已挂载的内置卷。多个卷可以位于同一块硬盘。');
+  el(scope,'p','扫描位置：'+roots.map(v=>v.path).join('、'));
+ }else el(scope,'p',d.quick?'快速模式仅检查个人文件和已知备份位置。':'本次检查位置：'+d.root);
+ el(scope,'p','顶部容量和剩余空间属于主目录所在卷。只展示符合清理条件的个人文件，系统和其他用户的数据不会进入清单。');
+ if(d.skipped){
+  el(scope,'p','跳过 '+d.skipped.toLocaleString()+' 个入口。一个目录可能包含很多文件，未读取部分的大小无法确定。');
+  const labels={PermissionError:'无访问权限',FileNotFoundError:'扫描时文件已移走',OSError:'读取失败',RuntimeError:'路径无法解析',ValueError:'无法验证文件'};
+  for(const [reason,count] of Object.entries(reasons))el(scope,'small',(labels[reason]||reason)+' · '+count.toLocaleString());
+ }
+}
 async function load(){
- $('report').hidden=true;$('refresh').disabled=$('move').disabled=true;
+ $('coverage').hidden=true;$('report').hidden=true;$('refresh').disabled=$('move').disabled=true;
  selected.clear();only=false;$('sum').textContent='未选择文件';
  $('scanning').hidden=false;
  let d;
@@ -351,13 +368,13 @@ async function load(){
   $('status').textContent='读取清单失败 · '+e.message;
   $('scanning').hidden=true;$('refresh').disabled=false;return
  }
- if(d.busy){$('status').textContent='正在更新清单 · 已检查 '+d.count.toLocaleString()+' 个文件';return setTimeout(load,900)}
+ if(d.busy){$('status').textContent=(d.phase||'正在更新清单')+' · 已检查 '+d.count.toLocaleString()+' 个文件';return setTimeout(load,900)}
  $('scanning').hidden=true;
  if(!d.spaceVersion){$('status').textContent='请重新启动清理助手并使用新的链接。';return}
  data=d;
  data.rows=d.rows.filter(r=>r.key||r.candidate);
  for(const r of data.rows)r.gain=bytes([r]);
- $('status').textContent='最近扫描 '+new Date(d.stamp*1000).toLocaleString()+' · 仅显示可清理的项目';
+ scanSummary(d);
  $('capacity').textContent=fmt(d.disk[0]);$('free').textContent=fmt(d.disk[2]);
  $('ignored').hidden=!d.ignored.length||data.readonly;
  $('report').hidden=false;$('refresh').disabled=false;render()

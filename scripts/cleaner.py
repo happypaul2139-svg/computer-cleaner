@@ -117,7 +117,8 @@ def scan():
     def run():
         global state
         try:
-            data = inventory(root, ignored, lambda n: state.update(count=n), True, args.quick)
+            data = inventory(root, ignored, lambda n: state.update(count=n), True, args.quick,
+                             full=args.root is None and not args.quick, phase=lambda text:state.update(phase=text))
             data["rows"] = [r for r in data["rows"] if r["key"]]
             for i, row in enumerate(data["rows"]):
                 row["id"] = i
@@ -238,12 +239,12 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--root", type=Path, default=HOME)
-    parser.add_argument("--quick", action="store_true", help="只扫描所有可勾选位置，跳过受保护目录统计")
+    parser.add_argument("--root", type=Path, default=None)
+    parser.add_argument("--quick", action="store_true", help="只检查个人文件和已知备份位置")
     parser.add_argument("--read-only", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
-    root = args.root.expanduser().absolute()
+    root = (args.root or HOME).expanduser().absolute()
     if not root.is_dir() or root.resolve()!=root or root.stat().st_dev!=HOME.stat().st_dev:
         parser.error("请选择主目录所在卷上的本地真实目录")
     readonly = args.read_only
