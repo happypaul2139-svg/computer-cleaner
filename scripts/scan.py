@@ -218,7 +218,7 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
                                 deferred.append(p)
                                 continue
                             if quick and lock:
-                                issue(p,'快速扫描跳过只读目录')
+                                issue(p,'已跳过受保护目录的完整遍历')
                                 continue
                             prior = skipped
                             a, b = walk(p, depth+1, lock, in_backup or (lock and isback), in_project)
@@ -287,6 +287,8 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
         raise ValueError("扫描根目录被忽略或为链接")
     walk(root, 0, not safe_location(root/"_probe"), False, project(root/"_probe") if root.is_relative_to(HOME) else False)
     if root==HOME:
+        progress(total)
+        step("检查微信和设备备份")
         try:
             for folder, label in backup_roots(HOME):
                 try:
@@ -301,6 +303,9 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
                             row=add(batch,label,a,None if WIN else b,WHY[label],batch.stat().st_mtime,sig)
                             row.update(usage)
                             row["batch"]=count
+                            if quick:
+                                total+=count
+                                progress(total)
                             row["why"] += f" 整套共 {count} 个文件，可能与其他副本共享存储。"
                         except (ValueError,OSError) as ex:
                             issue(batch,str(ex))
@@ -311,8 +316,7 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
     progress(total)
     if details:
         details(homeDirs=directories)
-    if full:
-        step("扫描内置磁盘、隐藏目录和应用数据")
+    if full or (quick and root==HOME):
         def visit(entry,st):
             if not entry.name.lower().endswith((".ips",".crash",".hang",".spin",".dmp")):
                 return
@@ -326,6 +330,30 @@ def inventory(root, ignored, progress, system=False, quick=False, full=False, ph
                 account(row,path,row["allocated"])
             except (OSError,ValueError):
                 issue(path,"诊断文件已变化")
+    if quick and root==HOME and (MAC or WIN):
+        step("检查个人崩溃报告")
+        folder=HOME/("Library/Logs/DiagnosticReports" if MAC else "AppData/Local/CrashDumps")
+        try:
+            for parent in reversed([folder,*folder.parents]):
+                if not parent.is_relative_to(HOME):
+                    continue
+                st=parent.lstat()
+                if str(parent) in ignored or offline(st) or st.st_dev!=dev:
+                    issue(parent,"跳过忽略项、链接或其他卷")
+                    break
+            else:
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        if entry.path in ignored or not entry.is_file(follow_symlinks=False):
+                            continue
+                        total+=1
+                        visit(entry,entry.stat(follow_symlinks=False))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            issue(folder,"无法读取部分崩溃报告")
+    if full:
+        step("扫描内置磁盘、隐藏目录和应用数据")
         extra,volumes,omissions=coverage(HOME,deferred,ignored,SKIP,offline,
                                          lambda n: progress(total+n),visit,details=details)
         total+=extra

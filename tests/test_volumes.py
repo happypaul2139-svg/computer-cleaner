@@ -42,6 +42,10 @@ class FullDiskTests(unittest.TestCase):
                 self.assertEqual(data["count"],7)
                 self.assertEqual(len(data["volumes"]),2)
                 self.assertEqual({Path(r["path"]) for r in data["rows"] if r["key"]},{allowed,crash})
+                with patch.object(volumes,"internal_roots",side_effect=AssertionError):
+                    fast=scan.inventory(user,set(),lambda n:None,quick=True)
+                self.assertEqual(fast["count"],2)
+                self.assertEqual({Path(r["path"]) for r in fast["rows"] if r["key"]},{allowed,crash})
                 self.assertTrue(scan.eligible(crash))
                 self.assertFalse(any(scan.eligible(p) for p in locked))
                 self.assertEqual(data["reasons"]["同步或特殊目录"],1)

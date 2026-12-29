@@ -351,7 +351,7 @@ function scanSummary(d){
  if(d.full&&roots.length){
   el(scope,'p','识别到 '+roots.length+' 个已挂载的内置卷。多个卷可以位于同一块硬盘。');
   el(scope,'p','扫描位置：'+roots.map(v=>v.path).join('、'));
- }else el(scope,'p',d.quick?'快速模式仅检查个人文件和已知备份位置。':'本次检查位置：'+d.root);
+ }else el(scope,'p',d.quick?'检查个人文件、微信和设备备份、历史清理副本及崩溃报告。跳过系统目录、其他账户、应用缓存和运行数据。':'本次检查位置：'+d.root);
  el(scope,'p','顶部容量和剩余空间属于主目录所在卷。只展示符合清理条件的个人文件，系统和其他用户的数据不会进入清单。');
  if(d.skipped){
   el(scope,'p','跳过 '+d.skipped.toLocaleString()+' 个入口。一个目录可能包含很多文件，未读取部分的大小无法确定。');
@@ -381,7 +381,7 @@ function scanMeter(d){
  else if(valid&&elapsed>=5&&done>0&&done<total){
   const left=Math.ceil(elapsed*(total-done)/done);
   notes.push((checking?'核对':'扫描')+'预计还需约 '+(left>=60?Math.ceil(left/60)+' 分钟':left+' 秒'));
- }else if(!total||done>total)notes.push('当前无法估算剩余时间');
+ }else if(!total||done>total)notes.push('暂无总数，无法估算剩余时间');
  else notes.push('正在估算剩余时间');
  if(d.timeouts)notes.push('已跳过 '+count(d.timeouts)+' 个超时目录');
  return {pct,title,info:notes.join(' · ')};

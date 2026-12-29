@@ -257,10 +257,15 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--root", type=Path, default=None)
-    parser.add_argument("--quick", action="store_true", help="只检查个人文件和已知备份位置")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--quick", action="store_true", help="快速扫描个人文件、独立备份和崩溃报告（默认）")
+    mode.add_argument("--full", action="store_true", help="额外统计内置卷的受保护目录，耗时较长")
     parser.add_argument("--read-only", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+    if args.full and args.root:
+        parser.error("--full 不能与 --root 同时使用")
+    args.quick=args.quick or (not args.full and args.root is None)
     root = (args.root or HOME).expanduser().absolute()
     if not root.is_dir() or root.resolve()!=root or root.stat().st_dev!=HOME.stat().st_dev:
         parser.error("请选择主目录所在卷上的本地真实目录")
