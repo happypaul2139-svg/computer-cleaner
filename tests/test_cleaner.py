@@ -128,6 +128,20 @@ class TestCleaner(unittest.TestCase):
         with self.assertRaises(ValueError):
             cleaner.check(self.rows["app.dmg"])
 
+    def test_reveal_selection(self):
+        cleaner.state = dict(self.data, version="selection")
+        target = self.downloads/"app.dmg"
+        with patch.object(cleaner,"MAC",True), patch.object(cleaner.subprocess,"run") as run:
+            cleaner.action(dict(cmd="show",version="selection",ids=[self.rows[target.name]["id"]]))
+            self.assertEqual(run.call_args.args[0],["/usr/bin/open","-R",str(target)])
+            directory=self.downloads/"备份 1, 归档"
+            directory.mkdir()
+            cleaner.reveal(directory)
+            self.assertEqual(run.call_args.args[0],["/usr/bin/open","-R",str(directory)])
+            with self.assertRaises(ValueError):
+                cleaner.reveal(self.downloads/"gone")
+            self.assertEqual(run.call_count,2)
+
     def test_ticket(self):
         cleaner.state = dict(self.data,version="test")
         cleaner.readonly=False

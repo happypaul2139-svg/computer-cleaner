@@ -62,7 +62,7 @@ function render(){
  if(!selectable||r.keeper||r.batch)el(box,'small',r.why,r.batch?'warning':'');
  el(row,'small',new Date(r.time*1000).toLocaleDateString());
  el(row,'strong',fmt(r.size));
- btn(row,'所在目录',()=>api('show',{ids:[r.id]}));
+ btn(row,r.batch?'定位备份':'定位文件',()=>api('show',{ids:[r.id]}));
  if(!data.readonly)btn(row,'忽略',async()=>{if(confirm('以后跳过此路径并重新扫描？')){await api('ignore',{ids:[r.id]});load()}})
  }
  if(pos<rs.length){const b=btn(d,'继续显示（剩余 '+(rs.length-pos)+' 项）',()=>{b.remove();more();update()})}

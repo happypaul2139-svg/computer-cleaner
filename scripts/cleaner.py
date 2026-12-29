@@ -20,6 +20,29 @@ state = {}
 pending = {}
 
 
+def reveal(path):
+    """Select an existing file or directory without launching it."""
+    if not path.exists() or path.is_symlink() or path.resolve(strict=True) != path:
+        raise ValueError("目标已移动、已删除或路径已变化，请重新扫描")
+    if MAC:
+        subprocess.run(["/usr/bin/open", "-R", str(path)], check=True, timeout=15)
+    elif WIN:
+        # A fully qualified PIDL and zero children select the item in its parent.
+        import ctypes as c
+        shell, ole = c.OleDLL("shell32"), c.OleDLL("ole32")
+        pidl = c.c_void_p()
+        ole.CoInitializeEx(None, 2)
+        try:
+            shell.SHParseDisplayName(c.c_wchar_p(str(path)), None, c.byref(pidl), 0, None)
+            shell.SHOpenFolderAndSelectItems(pidl, 0, None, 0)
+        finally:
+            if pidl:
+                c.windll.ole32.CoTaskMemFree(pidl)
+            c.windll.ole32.CoUninitialize()
+    else:
+        subprocess.Popen(["xdg-open", str(path.parent)])
+
+
 def check(row):
     p = Path(row["path"])
     if row.get("batch"):
@@ -75,13 +98,7 @@ def action(d):
         rows = [state["rows"][i] for i in ids]
         p = Path(rows[0]["path"])
         if cmd == "show":
-            folder = p.parent
-            if not folder.is_dir() or folder.resolve()!=folder:
-                raise ValueError("目录已变化")
-            if WIN:
-                os.startfile(str(folder))
-            else:
-                subprocess.Popen(["/usr/bin/open" if MAC else "xdg-open", str(folder)])
+            reveal(p)
             return {}
         if readonly and cmd == "ignore":
             raise ValueError("只读模式下不可修改忽略名单")
