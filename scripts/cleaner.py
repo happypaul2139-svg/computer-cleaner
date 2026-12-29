@@ -11,6 +11,7 @@ import webbrowser
 from scan import HOME, MAC, WIN, eligible, project, identity, inventory, digest
 from recycle import recycle
 from finder import select_in_finder
+from inspect_item import inspect_item, target
 from review import fingerprint
 import scan as inventory_mod
 
@@ -26,7 +27,7 @@ def reveal(path):
     if not path.exists() or path.is_symlink() or path.resolve(strict=True) != path:
         raise ValueError("目标已移动、已删除或路径已变化，请重新扫描")
     if MAC:
-        select_in_finder(path)
+        return select_in_finder(path)
     elif WIN:
         # A fully qualified PIDL and zero children select the item in its parent.
         import ctypes as c
@@ -72,6 +73,8 @@ def scan():
             for i, row in enumerate(data["rows"]):
                 row["id"] = i
                 row["candidate"] = True
+                if readonly or not (MAC or WIN):
+                    row["_stamp"] = row["key"]
             if readonly or not (MAC or WIN):
                 for row in data["rows"]:
                     row.update(key=None, risk="只读")
@@ -81,16 +84,17 @@ def scan():
     threading.Thread(target=run, daemon=True).start()
 
 
-def action(d):
+def action(d,snapshot=None):
+    current = snapshot if snapshot is not None else state
     cmd = d["cmd"]
     if cmd == "state":
         return state
-    if state.get("busy"):
+    if current.get("busy"):
         raise ValueError("扫描中")
     if cmd == "scan":
         scan()
         return state
-    if not state.get("version") or d.get("version") != state["version"]:
+    if not current.get("version") or d.get("version") != current["version"]:
         raise ValueError("页面已过期，请刷新")
     if cmd == "restore":
         if readonly:
@@ -98,13 +102,18 @@ def action(d):
         ignored.discard(d["path"])
     else:
         ids = d["ids"]
-        if not ids or any(type(i)!=int or not 0<=i<len(state["rows"]) for i in ids) or len(set(ids))!=len(ids):
+        if not ids or any(type(i)!=int or not 0<=i<len(current["rows"]) for i in ids) or len(set(ids))!=len(ids):
             raise ValueError("选择无效")
-        rows = [state["rows"][i] for i in ids]
+        rows = [current["rows"][i] for i in ids]
         p = Path(rows[0]["path"])
-        if cmd == "show":
-            reveal(p)
-            return {"requested":True}
+        if cmd in ("show","inspect"):
+            if len(rows)!=1:
+                raise ValueError("请一次选择一个文件")
+            row=dict(rows[0],key=rows[0].get("_stamp",rows[0]["key"]))
+            if cmd=="inspect":
+                return inspect_item(row)
+            status=reveal(target(row))
+            return {"requested":True, "status":status, "mac":MAC}
         if readonly and cmd == "ignore":
             raise ValueError("只读模式下不可修改忽略名单")
         if cmd == "ignore":
@@ -156,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime+"; charset=utf-8")
         self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store")
-        self.send_header("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("X-Content-Type-Options","nosniff")
         self.end_headers()
         self.wfile.write(body)
@@ -177,8 +186,16 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("请求过大")
             request = json.loads(self.rfile.read(n))
             # Idle or slow sockets must not block other clients. Serialize mutations only.
-            with action_lock:
-                result = action(request)
+            if request.get("cmd") in ("inspect","show"):
+                # Slow native viewers should not block page loads or other clients.
+                with action_lock:
+                    if state.get("busy") or request.get("version")!=state.get("version"):
+                        raise ValueError("扫描结果已变化，请刷新")
+                    snapshot=state
+                result=action(request,snapshot)
+            else:
+                with action_lock:
+                    result = action(request)
         except Exception as ex:
             result = dict(error=str(ex))
         self.reply(json.dumps(result).encode())

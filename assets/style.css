@@ -26,3 +26,11 @@ footer{position:fixed;bottom:0;width:100%;padding:17px max(24px,calc((100vw - 10
 dialog::backdrop{background:#10283280}pre,#ignoredList{max-height:44vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 #hint,#net{font-size:13px}#files{background:#f5f7f9;padding:12px}dialog button{margin:5px}
 @media(max-width:680px){main{padding:16px 12px 220px}footer div,.name{flex-basis:90%}button,select{padding:7px}#stats{padding:15px;gap:10px}#stats div{min-width:43%}#stats strong{font-size:19px}.copy,.actions{margin-left:0}article{padding:14px}.lead strong{flex-basis:100%}.row .amount{text-align:left}h1{font-size:21px}}
+.folderHelp{padding:12px 0 4px}.folder{border:1px solid #dce6eb;border-radius:10px;margin:10px 0;background:#fff}
+.folderHead{display:flex;align-items:center;gap:15px;flex-wrap:wrap;padding:13px 14px;background:#f3f7f9;border-radius:10px}
+.folder.marked>.folderHead{background:#e1f5ee}.folder>.files{padding:0 15px 9px}
+.folderHead label,.folderHead button{font-size:13px}.folderHead .name{min-width:180px}
+#inspect h2{overflow-wrap:anywhere;flex:1}#viewer{background:#f2f6f8;padding:14px;margin:14px 0;border-radius:10px}
+#viewer img{display:block;max-width:100%;max-height:50vh;margin:auto;object-fit:contain}
+#itemKeeper{color:#067164}#inspect button{margin-left:0}#inspect{max-height:90vh}
+@media(max-width:680px){.folderHead{gap:8px}.folderHead .name{order:-1;flex-basis:100%}.folderHead .amount{text-align:left}.folder>.files{padding:0 6px}}
