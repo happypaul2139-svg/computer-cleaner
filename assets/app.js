@@ -19,7 +19,9 @@ const chosen=()=>data.rows.filter(r=>selected.has(r.id));
 function update(){
  const a=chosen(),shown=new Set(groups.filter(([b,rs])=>rs.length===1&&b.closest('.row')&&b.closest('details').open).map(([b,rs])=>rs[0].id));
  const hidden=a.filter(r=>!shown.has(r.id)).length;
- $('sum').textContent='已选 '+a.length+' 项（隐藏 '+hidden+'） · 逻辑大小 '+fmt(sum(a))+' · 分配量 '+fmt(sum(a,'allocated'));
+ const selectedSize=fmt(sum(a));
+ $('selectedSize').textContent=selectedSize;
+ $('sum').textContent='已选 '+a.length+' 项（隐藏 '+hidden+'） · 逻辑大小 '+selectedSize+' · 分配量 '+fmt(sum(a,'allocated'));
  $('net').textContent='预计立即释放 ≈ 0 B · 预计剩余 ≈ '+fmt(data.disk[2])+' · 清空后净释放未知（可能共享存储）';
  $('move').disabled=!a.length;
  for(const [box,rs] of groups){
@@ -97,6 +99,8 @@ async function load(){
  $('stats').replaceChildren();
  for(const [k,v] of [['卷总量',d.disk[0]],['已用',d.disk[1]],['可用',d.disk[2]],['可选逻辑大小 · '+d.rows.filter(r=>r.key).length+' 项',sum(d.rows.filter(r=>r.key))]]){
  const a=el($('stats'),'div');el(a,'small',k);el(a,'strong',fmt(v))}
+ const card=el($('stats'),'div');el(card,'small','已选文件大小');
+ const value=el(card,'strong','0 B');value.id='selectedSize';value.setAttribute('aria-live','polite');
  $('bar').firstChild.style.width=100*(1-d.disk[2]/d.disk[0])+'%';
  $('report').hidden=false;$('refresh').disabled=false;render()
 }
