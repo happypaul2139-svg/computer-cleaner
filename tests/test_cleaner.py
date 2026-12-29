@@ -64,6 +64,13 @@ class TestCleaner(unittest.TestCase):
         data=scan.inventory(self.home,{str(self.downloads/"app.dmg")},lambda n:None)
         self.assertEqual([Path(r["path"]).name for r in data["rows"] if r["key"]],["two.zip"])
 
+    def test_quick_preserves_candidates(self):
+        fast=scan.inventory(self.home,set(),lambda n:None,quick=True)
+        self.assertEqual({r["path"] for r in fast["rows"] if r["key"]},
+                         {r["path"] for r in self.data["rows"] if r["key"]})
+        self.assertTrue(fast["quick"])
+        self.assertFalse(any("old_backup" in r["path"] for r in fast["rows"]))
+
     def test_modified_keeper(self):
         (self.downloads/"one.zip").write_text("edit")
         with self.assertRaises(ValueError):

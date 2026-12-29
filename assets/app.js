@@ -91,7 +91,7 @@ async function load(){
  if(last){let add=0,change=0;for(const [p,n] of now){if(!last.has(p))add++;else if(last.get(p)!==n)change++}
  delta=' · 新增 '+add+' · 消失 '+(last.size-now.size+add)+' · 大小变化 '+change}
  last=now;
- $('status').textContent=(d.readonly?'只读模式 · ':'')+d.root+' · '+new Date(d.stamp*1000).toLocaleString()+' · '+d.count+' 个文件 · 跳过 '+d.skipped+delta;
+ $('status').textContent=(d.readonly?'只读模式 · ':'')+(d.quick?'快速扫描 · 主目录顶层与下载目录':'扫描目录 · '+d.root)+' · '+new Date(d.stamp*1000).toLocaleString()+' · '+d.count+' 个文件 · 跳过 '+d.skipped+delta;
  $('stats').replaceChildren();
  for(const [k,v] of [['卷总量',d.disk[0]],['已用',d.disk[1]],['可用',d.disk[2]],['可选文件 · '+d.rows.filter(r=>r.key).length+' 项',sum(d.rows.filter(r=>r.key))]]){
  const a=el($('stats'),'div');el(a,'small',k);el(a,'strong',fmt(v))}

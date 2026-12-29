@@ -36,7 +36,7 @@ def scan():
     def run():
         global state
         try:
-            data = inventory(root, ignored, lambda n: state.update(count=n), True)
+            data = inventory(root, ignored, lambda n: state.update(count=n), True, args.quick)
             if readonly or not (MAC or WIN):
                 for row in data["rows"]:
                     row.update(key=None, risk="只读")
@@ -149,6 +149,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=HOME)
+    parser.add_argument("--quick", action="store_true", help="只扫描所有可勾选位置，跳过受保护目录统计")
     parser.add_argument("--read-only", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()

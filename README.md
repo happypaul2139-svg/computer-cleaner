@@ -17,6 +17,8 @@
 | macOS | `python3 scripts/cleaner.py` | `python3 scripts/cleaner.py --read-only` |
 | Windows | `py -3 scripts/cleaner.py` | `py -3 scripts/cleaner.py --read-only` |
 
+想直接看清理清单，可在启动命令后加 `--quick`。它检查主目录顶层和下载目录树中的所有可选位置，跳过只读目录及系统快照统计。
+
 默认扫描当前用户的主目录及部分系统备份位置。可追加 `--root "目录路径"` 只分析同卷指定目录，系统快照仍单独查询。首次可指定一个小目录试用。仅主目录和标准 Downloads 目录树内符合规则的文件开放候选操作。Windows 实现尚未在 Windows 实机验证，建议先只读试用。macOS 已用模拟数据测试页面，并以空文件验证系统废纸篓。
 
 <a id="agents"></a>

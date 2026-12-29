@@ -127,7 +127,7 @@ def snapshots():
     return result
 
 
-def inventory(root, ignored, progress, system=False):
+def inventory(root, ignored, progress, system=False, quick=False):
     rows, errors, sizes, seen = [], [], [], set()
     groups = defaultdict(list)
     started = time.time()
@@ -164,6 +164,9 @@ def inventory(root, ignored, progress, system=False):
                         if stat.S_ISDIR(s.st_mode):
                             isback = backup(p) or folder.name == ".cleanup-safety-backup" or (n == "updates" and folder.name == "Library")
                             lock = protected or n in PROTECTED or n.startswith(".") or isback
+                            if quick and ((folder==HOME and n!='downloads') or lock):
+                                issue(p,'快速扫描跳过只读目录')
+                                continue
                             prior = skipped
                             a, b = walk(p, depth+1, lock, in_backup or isback)
                             logical += a
@@ -233,7 +236,7 @@ def inventory(root, ignored, progress, system=False):
     if offline(root.lstat()) or str(root) in ignored:
         raise ValueError("扫描根目录被忽略或为链接")
     walk(root, 0, root != HOME and not root.is_relative_to(HOME/"Downloads"))
-    if root == HOME and system:
+    if root == HOME and system and not quick:
         extras = [Path("/Library/Updates"), Path("/Library/Application Support/MobileSync/Backup")] if MAC else []
         if WIN:
             extras = [Path(root.anchor)/n for n in ("Windows.old", "WindowsImageBackup","FileHistory")]
@@ -286,5 +289,5 @@ def inventory(root, ignored, progress, system=False):
             row.update(key=None, risk="只读", why="未证实有保留副本，可能是唯一原件")
         row["id"] = i
     return dict(rows=rows, dirs=sorted(sizes, reverse=True)[:200], errors=errors, skipped=skipped,
-                count=total, root=str(root), snapshots=snapshots() if system else [],
+                count=total, root=str(root), snapshots=snapshots() if system and not quick else [], quick=quick,
                 disk=shutil.disk_usage(root), stamp=int(time.time()))
